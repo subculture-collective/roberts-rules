@@ -9,6 +9,7 @@ import { PostgresMeetingStore } from './meeting-store.js';
 import { SessionPrincipalProvider } from './session-principal.js';
 import { isWritablePrimary } from './readiness.js';
 import { identityFromEnv } from './identity.js';
+import { FoundationOrganizationLookup } from './organization.js';
 
 const config = getConfig();
 const allowedOrigin=process.env.APP_ORIGIN??'http://localhost:5173';
@@ -25,6 +26,8 @@ const app = createApp({
   sessions: principals,
   allowedOrigin,
   foundationBaseUrl: identity?.foundationBaseUrl,
+  // Same Foundation as sign-in; unset means meeting creation does no organization check.
+  organizations: identity ? FoundationOrganizationLookup.forFoundation(identity.foundationBaseUrl) : undefined,
   secureCookies: config.COOKIE_SECURE ?? process.env.NODE_ENV === 'production',
   readiness: () => isWritablePrimary(pool),
 });

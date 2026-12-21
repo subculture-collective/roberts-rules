@@ -45,6 +45,16 @@ integration('MeetingService', () => {
     expect((await service.snapshot(id)).version).toBe(2);
   });
 
+  it('stores the organization at creation and reads it back with no Foundation involved', async () => {
+    const orgMeeting = '00000000-0000-4000-8000-000000000021';
+    await service.createMeeting(orgMeeting, profile, { did: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', name: 'Example Chapter' });
+    expect(await service.organization(orgMeeting)).toEqual({ did: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', name: 'Example Chapter' });
+    // The meeting itself keeps working whatever the Foundation does: commands need no organization data.
+    expect((await service.snapshot(orgMeeting)).version).toBe(0);
+    expect(await service.organization(id)).toBeNull();
+    await expect(service.organization('00000000-0000-4000-8000-000000000098')).rejects.toMatchObject({ code: 'MEETING_NOT_FOUND' });
+  });
+
   it('rejects commands for missing meetings', async () => {
     await expect(service.submitCommand(chair, { meetingId: '00000000-0000-4000-8000-000000000099', commandId: 'missing', expectedVersion: 0, occurredAt: '2026-07-10T20:00:00.000Z', command: { type: 'OpenMeeting' } })).rejects.toMatchObject({ code: 'MEETING_NOT_FOUND' });
   });

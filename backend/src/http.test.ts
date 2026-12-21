@@ -1,5 +1,6 @@
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { OrganizationLookupUnavailableError } from './organization.js';
 import { createApp } from './server.js';
 import { IdentityInvalidError } from './session-principal.js';
 
@@ -12,6 +13,74 @@ async function start(principal: { actorId: string; role: 'administrator' | 'chai
   servers.push(server); await new Promise<void>((resolve) => server.listen(0, resolve));
   return { application, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
 }
+
+const orgProfile = { id: 'standard', version: 1, quorum: { type: 'fixed', minimum: 1 }, debate: { defaultDurationSeconds: 300 }, voteMethods: ['counted'], motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' }, tiePolicy: 'motionFails', overrides: { quorumIndependentActions: [] } };
+const orgDid = 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa';
+const orgMeetingId = '00000000-0000-4000-8000-000000000030';
+
+async function startWithOrganizations(organizations: { resolve: ReturnType<typeof vi.fn> } | undefined, stored: { did: string | null; name: string | null } | null = null) {
+  const application = { createMeeting: vi.fn(), submitCommand: vi.fn(), snapshot: vi.fn(), organization: vi.fn().mockResolvedValue(stored) };
+  const server = createApp({ application: application as never, principals: { authenticate: async () => ({ actorId: 'admin-1', role: 'administrator' }) }, organizations: organizations as never });
+  servers.push(server); await new Promise<void>((resolve) => server.listen(0, resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const create = (body: object) => fetch(`${url}/api/meetings`, { method: 'POST', body: JSON.stringify({ id: orgMeetingId, profile: orgProfile, ...body }) });
+  return { application, url, create };
+}
+
+describe('meeting organization check', () => {
+  it('stores the Foundation name for a known organization', async () => {
+    const organizations = { resolve: vi.fn().mockResolvedValue({ did: orgDid, name: 'Example Chapter' }) };
+    const { application, create } = await startWithOrganizations(organizations);
+    expect((await create({ organizationDid: orgDid })).status).toBe(201);
+    expect(organizations.resolve).toHaveBeenCalledWith(orgDid);
+    expect(application.createMeeting).toHaveBeenCalledWith(orgMeetingId, orgProfile, { did: orgDid, name: 'Example Chapter' });
+  });
+
+  it('rejects a DID the Foundation does not know and creates nothing', async () => {
+    const { application, create } = await startWithOrganizations({ resolve: vi.fn().mockResolvedValue(null) });
+    const response = await create({ organizationDid: orgDid });
+    expect(response.status).toBe(422); await expect(response.json()).resolves.toEqual({ error: 'ORGANIZATION_UNKNOWN' });
+    expect(application.createMeeting).not.toHaveBeenCalled();
+  });
+
+  it('refuses creation with a distinct code when the Foundation is unreachable', async () => {
+    const { application, create } = await startWithOrganizations({ resolve: vi.fn().mockRejectedValue(new OrganizationLookupUnavailableError()) });
+    const response = await create({ organizationDid: orgDid });
+    expect(response.status).toBe(503); await expect(response.json()).resolves.toEqual({ error: 'FOUNDATION_UNAVAILABLE' });
+    expect(application.createMeeting).not.toHaveBeenCalled();
+  });
+
+  it('keeps today\'s behaviour when no Foundation is configured: no check, no name', async () => {
+    const { application, create } = await startWithOrganizations(undefined);
+    expect((await create({ organizationDid: orgDid })).status).toBe(201);
+    expect(application.createMeeting).toHaveBeenCalledWith(orgMeetingId, orgProfile, { did: orgDid, name: null });
+    expect((await create({})).status).toBe(201);
+    expect(application.createMeeting).toHaveBeenLastCalledWith(orgMeetingId, orgProfile, undefined);
+  });
+
+  it('skips the lookup when no organization is given and rejects a malformed DID', async () => {
+    const organizations = { resolve: vi.fn() };
+    const { application, create } = await startWithOrganizations(organizations);
+    expect((await create({})).status).toBe(201);
+    expect(organizations.resolve).not.toHaveBeenCalled();
+    const bad = await create({ organizationDid: 'not-a-did' });
+    expect(bad.status).toBe(400); await expect(bad.json()).resolves.toEqual({ error: 'REQUEST_INVALID' });
+    expect(application.createMeeting).toHaveBeenCalledTimes(1);
+  });
+
+  it('serves the stored name to a signed-in participant without calling the Foundation', async () => {
+    const organizations = { resolve: vi.fn().mockRejectedValue(new OrganizationLookupUnavailableError()) };
+    const { url } = await startWithOrganizations(organizations, { did: orgDid, name: 'Example Chapter' });
+    const response = await fetch(`${url}/api/meetings/${orgMeetingId}/organization`);
+    expect(response.status).toBe(200); await expect(response.json()).resolves.toEqual({ did: orgDid, name: 'Example Chapter' });
+    expect(organizations.resolve).not.toHaveBeenCalled();
+  });
+
+  it('answers with no organization for a meeting that has none', async () => {
+    const { url } = await startWithOrganizations(undefined, null);
+    await expect((await fetch(`${url}/api/meetings/${orgMeetingId}/organization`)).json()).resolves.toEqual({ did: null, name: null });
+  });
+});
 
 describe('private meeting HTTP boundary', () => {
   it('redeems enrollment into a scoped HttpOnly session cookie',async()=>{

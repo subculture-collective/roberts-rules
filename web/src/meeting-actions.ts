@@ -4,6 +4,8 @@ export class MeetingActionError extends Error { constructor(readonly code: strin
 export interface ActionState{status:'idle'|'pending'|'error';error?:string}
 export interface SessionInfo{meetingId:string;actorId:string;role:MeetingRole}
 export interface IdentityProof{code:string;verifier:string}
+/** The organization stored with the meeting. `name` is null when it was not resolved or the meeting has none. */
+export interface OrganizationInfo{did:string|null;name:string|null}
 export type IdentityConfig={enabled:false}|{enabled:true;foundationBaseUrl:string}
 
 export class MeetingActionClient {
@@ -15,6 +17,8 @@ export class MeetingActionClient {
   redeem(enrollmentToken:string,identityProof?:IdentityProof):Promise<SessionInfo & {expiresAt:string}>{return this.createSession(identityProof?{enrollmentToken,identityProof}:{enrollmentToken},'ENROLLMENT_FAILED')}
   /** Signs in with a Foundation identity proof alone; the server answers 401 IDENTITY_INVALID for every refusal. */
   signIn(identityProof:IdentityProof):Promise<SessionInfo & {expiresAt:string}>{return this.createSession({identityProof},'IDENTITY_INVALID')}
+  /** Display-only. Any failure reads as no organization, so the meeting stays usable. */
+  async organization():Promise<OrganizationInfo>{const none={did:null,name:null};try{const response=await this.fetcher(`${this.apiBase}/api/meetings/${this.meetingId}/organization`,{credentials:'include'});if(!response.ok)return none;const value=await response.json() as {did?:unknown;name?:unknown};return{did:typeof value.did==='string'?value.did:null,name:typeof value.name==='string'&&value.name?value.name:null}}catch{return none}}
   async identityConfig():Promise<IdentityConfig>{try{const response=await this.fetcher(`${this.apiBase}/api/identity/config`,{credentials:'same-origin'});if(!response.ok)return{enabled:false};const value=await response.json() as {enabled?:unknown;foundationBaseUrl?:unknown};return value.enabled===true&&typeof value.foundationBaseUrl==='string'?{enabled:true,foundationBaseUrl:value.foundationBaseUrl}:{enabled:false};}catch{return{enabled:false}}}
   private async createSession(body:object,fallback:string):Promise<SessionInfo & {expiresAt:string}>{this.update({status:'pending'});try{
     const response=await this.fetcher(`${this.apiBase}/api/meetings/${this.meetingId}/session`,{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify(body)});

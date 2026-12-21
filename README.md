@@ -37,6 +37,12 @@ profiles. It does not bundle or reproduce prose from *Robert's Rules of Order*.
   their DSA Foundation identity to that seat. Later they can sign in with the
   handle instead of asking for a new token, and get the same session cookie.
   The operator still decides who holds a seat (ADR 0009).
+- **Organization check.** `POST /api/meetings` takes an optional
+  `organizationDid`. The Foundation must know it, or creation fails with
+  `422 ORGANIZATION_UNKNOWN`. The organization's display name is stored with the
+  meeting and shown in the meeting view, so reading a meeting never calls the
+  Foundation. The name is display only: roles and chairs still come from
+  operator enrollment.
 - **Public records (experimental).** AT Protocol lexicons for organization
   identity, rule profiles, meeting manifests and approved aggregate outcomes.
   Rosters, attendance, credentials, deliberation, participation and ballots
@@ -127,6 +133,12 @@ not touch the dsa-proto stack or the `slate-suite` network.
   (`openssl rand -base64 32`); keep it with the database password, never in the
   database. The link table stores only an HMAC of each DID under this key, so
   changing the key ends every link and members must redeem a new token.
+  The same `FOUNDATION_BASE_URL` drives the organization check above, with a
+  3-second timeout. If it is set and the Foundation cannot answer, creating a
+  meeting with an `organizationDid` fails with `503 FOUNDATION_UNAVAILABLE`
+  rather than accepting an unchecked DID; meetings that already exist are
+  unaffected and just show no name while it is down. If it is unset (local
+  development and tests), the DID is stored as given with no check and no name.
 - `.env.example`: `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PORT` for the local
   database in `docker-compose.yml`
 - `deploy/staging.env.example`: `POSTGRES_*`, `APP_ORIGIN`, `COOKIE_SECURE`,

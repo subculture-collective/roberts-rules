@@ -1,0 +1,39 @@
+import { FoundationClientError } from '@dsaslate/foundation-client';
+import { describe, expect, it, vi } from 'vitest';
+import { FoundationOrganizationLookup, OrganizationLookupUnavailableError } from './organization.js';
+
+const did = 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa';
+const entity = (uri: string, displayName?: string, lifecycle = 'active') => ({ entityUri: uri, lifecycle, ...(displayName ? { profile: { displayName } } : {}) });
+const lookup = (listEntities: () => Promise<unknown>, timeoutMs?: number) => new FoundationOrganizationLookup({ listEntities } as never, timeoutMs);
+
+describe('FoundationOrganizationLookup', () => {
+  it('returns the display name of the entity held by that DID', async () => {
+    const listEntities = vi.fn(async () => ({ entities: [entity(`at://${did}/us.dsaslate.temp.orgEntity/self`, ' Example Chapter ')] }));
+    await expect(lookup(listEntities).resolve(did)).resolves.toEqual({ did, name: 'Example Chapter' });
+    expect(listEntities).toHaveBeenCalledWith({ q: did, limit: 100 }, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+  });
+
+  it('knows an organization that has no profile yet, with no name', async () => {
+    await expect(lookup(async () => ({ entities: [entity(`at://${did}/us.dsaslate.temp.orgEntity/self`)] })).resolve(did)).resolves.toEqual({ did, name: null });
+  });
+
+  it('does not match entities of other repositories, other collections or tombstoned ones', async () => {
+    const entities = [
+      entity(`at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/us.dsaslate.temp.orgEntity/self`, 'Other'),
+      entity(`at://${did}x/us.dsaslate.temp.orgEntity/self`, 'Prefix trick'),
+      entity(`at://${did}/us.dsaslate.temp.dsaUnit/self`, 'Wrong collection'),
+      entity(`at://${did}/us.dsaslate.temp.orgEntity/gone`, 'Gone', 'tombstoned'),
+    ];
+    await expect(lookup(async () => ({ entities })).resolve(did)).resolves.toBeNull();
+  });
+
+  it('reports an unreachable Foundation, not an unknown DID', async () => {
+    await expect(lookup(async () => { throw new TypeError('fetch failed'); }).resolve(did)).rejects.toBeInstanceOf(OrganizationLookupUnavailableError);
+    await expect(lookup(async () => { throw new FoundationClientError(503, 'unavailable', 'down'); }).resolve(did)).rejects.toBeInstanceOf(OrganizationLookupUnavailableError);
+  });
+
+  it('gives up after the timeout', async () => {
+    const hang = (_params: unknown, options: { signal: AbortSignal }) => new Promise((_resolve, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason)));
+    await expect(new FoundationOrganizationLookup({ listEntities: hang } as never, 20).resolve(did)).rejects.toBeInstanceOf(OrganizationLookupUnavailableError);
+  });
+});

@@ -1,0 +1,38 @@
+import { FoundationClient, type EntityView } from '@dsaslate/foundation-client';
+
+/** What the Foundation says about an organization. The name is for display; it never grants a role. */
+export interface OrganizationInfo { did: string; name: string | null }
+
+/** The Foundation could not answer (timeout, network, or error response). Distinct from "unknown DID". */
+export class OrganizationLookupUnavailableError extends Error { constructor() { super('FOUNDATION_UNAVAILABLE'); } }
+
+/** Resolves a DID to an organization, or null when the Foundation does not know it. Throws OrganizationLookupUnavailableError when it cannot tell. */
+export interface OrganizationLookup { resolve(did: string): Promise<OrganizationInfo | null> }
+
+const ORG_ENTITY = 'us.dsaslate.temp.orgEntity';
+const MAX_NAME_LENGTH = 200;
+
+/** Looks an organization up in the Foundation AppView. An organization's DID is the repository that holds its orgEntity record. */
+export class FoundationOrganizationLookup implements OrganizationLookup {
+  constructor(private readonly client: Pick<FoundationClient, 'listEntities'>, private readonly timeoutMs = 3_000) {}
+
+  static forFoundation(foundationBaseUrl: string): FoundationOrganizationLookup {
+    // Server-to-server read of public data: never send ambient browser credentials.
+    return new FoundationOrganizationLookup(new FoundationClient(foundationBaseUrl, { credentials: 'omit' }));
+  }
+
+  async resolve(did: string): Promise<OrganizationInfo | null> {
+    let entities: EntityView[];
+    try {
+      // `q` matches the entity URI text; the exact repository check below is what decides.
+      entities = (await this.client.listEntities({ q: did, limit: 100 }, { signal: AbortSignal.timeout(this.timeoutMs) })).entities;
+    } catch {
+      // The Foundation error text is not shown to the caller.
+      throw new OrganizationLookupUnavailableError();
+    }
+    const own = entities.filter((entity) => entity.entityUri.startsWith(`at://${did}/${ORG_ENTITY}/`) && entity.lifecycle !== 'tombstoned');
+    if (own.length === 0) return null;
+    const name = own.map((entity) => entity.profile?.displayName?.trim()).find((value): value is string => !!value);
+    return { did, name: name ? name.slice(0, MAX_NAME_LENGTH) : null };
+  }
+}
