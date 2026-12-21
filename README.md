@@ -33,6 +33,10 @@ profiles. It does not bundle or reproduce prose from *Robert's Rules of Order*.
 - **Enrollment tokens.** An operator issues a short-lived, single-use token for
   one participant and role. Redeeming it creates a 30-minute, revocable,
   meeting-scoped session cookie.
+- **Sign in with a DSA handle.** While redeeming a token, a participant can link
+  their DSA Foundation identity to that seat. Later they can sign in with the
+  handle instead of asking for a new token, and get the same session cookie.
+  The operator still decides who holds a seat (ADR 0009).
 - **Public records (experimental).** AT Protocol lexicons for organization
   identity, rule profiles, meeting manifests and approved aggregate outcomes.
   Rosters, attendance, credentials, deliberation, participation and ballots
@@ -83,14 +87,51 @@ Issue an enrollment token against a database:
 DATABASE_URL='postgres://…' pnpm --filter @subculture/roberts-rules-api enrollment:issue -- --meeting <uuid> --participant <private-id> --role delegate --ttl 10
 ```
 
+Revoke a participant's DSA handle links, so the handle can no longer start new
+sessions:
+
+```sh
+DATABASE_URL='postgres://…' pnpm --filter @subculture/roberts-rules-api enrollment:issue -- revoke-identity-links --meeting <uuid> --participant <private-id>
+```
+
+### Sign-in test against the local Foundation
+
+`make suite-test` signs in through a real DSA Foundation: it links a seat while
+redeeming a token, drops the session cookie, signs back in with the handle, and
+checks that a handle without a seat gets `401 IDENTITY_INVALID`. It needs the
+dsa-proto suite stack, so CI does not run it.
+
+1. In dsa-proto, run `make suite-up`. It serves the Foundation at
+   `https://app.slate.localtest.me:9443`, writes its CA certificate to
+   `${XDG_STATE_HOME:-~/.local/state}/dsa-slate/local-ca.crt`, and creates the
+   test handle `registry.test`.
+2. Here, run `make suite-up`. It builds the packaged images and starts them as
+   Compose project `roberts-rules-suite` (`deploy/compose.suite.yml` over
+   `deploy/compose.staging.yml`). The web container joins the `slate-suite`
+   network as `meetings-web`, so the app is served at
+   `https://meetings.slate.localtest.me:9443`. The first run writes a random
+   database password and `IDENTITY_LINK_KEY` to `.env.suite`, which git ignores.
+3. Run `make suite-test`.
+
+`make suite-down` removes this repository's suite containers and data. It does
+not touch the dsa-proto stack or the `slate-suite` network.
+
 ## Configuration
 
 - `DATABASE_URL`: PostgreSQL connection for the API
 - `APP_ORIGIN`: public origin of the web app
+- `FOUNDATION_BASE_URL` and `IDENTITY_LINK_KEY`: turn on DSA handle sign-in.
+  Set both or neither. `FOUNDATION_BASE_URL` is the HTTPS address of the DSA
+  Foundation app, and `APP_ORIGIN` must then be HTTPS too.
+  `IDENTITY_LINK_KEY` is at least 32 random bytes in base64
+  (`openssl rand -base64 32`); keep it with the database password, never in the
+  database. The link table stores only an HMAC of each DID under this key, so
+  changing the key ends every link and members must redeem a new token.
 - `.env.example`: `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PORT` for the local
   database in `docker-compose.yml`
 - `deploy/staging.env.example`: `POSTGRES_*`, `APP_ORIGIN`, `COOKIE_SECURE`,
-  `PUBLISH_ADDRESS`, `WEB_PORT` and `IMAGE_TAG` for the packaged stack
+  `PUBLISH_ADDRESS`, `WEB_PORT` and `IMAGE_TAG` for the packaged stack, and
+  optionally `FOUNDATION_BASE_URL` and `IDENTITY_LINK_KEY`
 
 ## Deploy
 

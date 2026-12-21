@@ -1,6 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from './server.js';
+import { IdentityInvalidError } from './session-principal.js';
 
 const servers: ReturnType<typeof createApp>[] = [];
 afterEach(async () => Promise.all(servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve())))));
@@ -61,5 +62,55 @@ describe('private meeting HTTP boundary', () => {
     expect(forbidden.status).toBe(400); expect(await forbidden.json()).toEqual({ error: 'ENVELOPE_AUTHORITY_FORBIDDEN' });
     const anonymous = await start(null);
     expect((await fetch(`${anonymous.url}/api/meetings/00000000-0000-4000-8000-000000000030/snapshot`)).status).toBe(401);
+  });
+
+  describe('Foundation identity sign-in (ADR 0009)', () => {
+    const meetingId = '00000000-0000-4000-8000-000000000030';
+    const proof = { code: 'c'.repeat(43), verifier: 'v'.repeat(43) };
+    const origin = 'https://meetings.example.org';
+    async function withSessions(sessions: Record<string, unknown>, foundationBaseUrl?: string) {
+      const server = createApp({ application: { createMeeting: vi.fn(), submitCommand: vi.fn(), snapshot: vi.fn() } as never, sessions: sessions as never, allowedOrigin: origin, secureCookies: true, foundationBaseUrl });
+      servers.push(server); await new Promise<void>((resolve) => server.listen(0, resolve));
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      return { url, post: (body: unknown) => fetch(`${url}/api/meetings/${meetingId}/session`, { method: 'POST', headers: { origin }, body: JSON.stringify(body) }) };
+    }
+    const issued = { token: 'session-secret', principal: { actorId: 'delegate-1', role: 'delegate' }, expiresAt: '2026-07-10T20:30:00.000Z' };
+
+    it('signs in with a proof alone and sets the meeting session cookie', async () => {
+      const sessions = { identityEnabled: true, redeem: vi.fn(), signIn: vi.fn().mockResolvedValue(issued), revoke: vi.fn() };
+      const response = await (await withSessions(sessions)).post({ identityProof: proof });
+      expect(response.status).toBe(201);
+      expect(response.headers.get('set-cookie')).toBe(`rr_meeting_session=session-secret; Path=/api/meetings/${meetingId}; HttpOnly; SameSite=Strict; Max-Age=1800; Secure`);
+      expect(sessions.signIn).toHaveBeenCalledWith(meetingId, proof); expect(sessions.redeem).not.toHaveBeenCalled();
+    });
+
+    it('passes a proof with a token to redemption and keeps a token alone unchanged', async () => {
+      const sessions = { identityEnabled: true, redeem: vi.fn().mockResolvedValue(issued), signIn: vi.fn(), revoke: vi.fn() };
+      const { post } = await withSessions(sessions);
+      expect((await post({ enrollmentToken: 'enrollment-token-long-enough', identityProof: proof })).status).toBe(201);
+      expect(sessions.redeem).toHaveBeenLastCalledWith(meetingId, 'enrollment-token-long-enough', proof);
+      expect((await post({ enrollmentToken: 'enrollment-token-long-enough' })).status).toBe(201);
+      expect(sessions.redeem).toHaveBeenLastCalledWith(meetingId, 'enrollment-token-long-enough', undefined);
+    });
+
+    it('returns 401 IDENTITY_INVALID without a cookie for refused sign-ins and failed redemption proofs', async () => {
+      const sessions = { identityEnabled: true, redeem: vi.fn().mockRejectedValue(new IdentityInvalidError()), signIn: vi.fn().mockRejectedValue(new IdentityInvalidError()), revoke: vi.fn() };
+      const { post } = await withSessions(sessions);
+      for (const body of [{ identityProof: proof }, { identityProof: { code: 'x', verifier: 'y' } }, { enrollmentToken: 'enrollment-token-long-enough', identityProof: proof }]) {
+        const response = await post(body);
+        expect(response.status).toBe(401); expect(response.headers.get('set-cookie')).toBeNull();
+        expect(await response.text()).toBe('{"error":"IDENTITY_INVALID"}');
+      }
+    });
+
+    it('rejects extra fields and proofs when identity sign-in is off', async () => {
+      const sessions = { identityEnabled: false, redeem: vi.fn(), signIn: vi.fn(), revoke: vi.fn() };
+      const { post, url } = await withSessions(sessions, 'https://foundation.example.org');
+      expect((await post({ identityProof: proof })).status).toBe(503);
+      expect((await post({ identityProof: { ...proof, did: 'did:plc:forged' } })).status).toBe(400);
+      expect((await post({ did: 'did:plc:forged' })).status).toBe(400);
+      expect(sessions.signIn).not.toHaveBeenCalled(); expect(sessions.redeem).not.toHaveBeenCalled();
+      expect(await (await fetch(`${url}/api/identity/config`)).json()).toEqual({ enabled: false });
+    });
   });
 });

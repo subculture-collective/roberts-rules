@@ -8,12 +8,18 @@ STAGING_PROJECT ?= roberts-rules-staging
 FIXTURE_CONFIRMATION ?= staging-only
 BACKUP_DIR ?= $(CURDIR)/backups
 STAGING := docker compose -p $(STAGING_PROJECT) --env-file $(STAGING_ENV) -f $(STAGING_COMPOSE)
+SUITE_PROJECT ?= roberts-rules-suite
+SUITE_SECRETS ?= .env.suite
+SUITE_CA ?= $(or $(XDG_STATE_HOME),$(HOME)/.local/state)/dsa-slate/local-ca.crt
+SUITE_ORIGIN := https://meetings.slate.localtest.me:9443
+SUITE := SLATE_LOCAL_CA='$(SUITE_CA)' docker compose -p $(SUITE_PROJECT) --env-file deploy/suite.env --env-file $(SUITE_SECRETS) -f deploy/compose.staging.yml -f deploy/compose.suite.yml
 
 .PHONY: help deps dev dev-db dev-api dev-web dev-fixture dev-status dev-logs dev-down \
 	verify fmt lint test test-e2e test-e2e-ui test-e2e-install build backup-test \
 	compose-config open-pilot-check pilot-config pilot-build pilot-up pilot-status \
 	pilot-logs pilot-fixture pilot-fixture-cleanup pilot-smoke pilot-test pilot-test-remote \
-	pilot-down pilot-backup pilot-restore-test
+	pilot-down pilot-backup pilot-restore-test suite-up suite-status suite-logs suite-fixture \
+	suite-fixture-cleanup suite-test suite-down
 
 help:
 	@awk 'BEGIN {FS = ":.*##"; printf "Commands:\n"} /^[a-zA-Z0-9_-]+:.*##/ {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -126,6 +132,34 @@ pilot-restore-test: ## Restore BACKUP_ID into a fixed disposable database and co
 pilot-down: ## Stop staging containers without deleting the journal volume
 	$(STAGING) down
 
+$(SUITE_SECRETS):
+	@umask 077; printf 'POSTGRES_PASSWORD=%s\nIDENTITY_LINK_KEY=%s\n' "$$(openssl rand -hex 24)" "$$(openssl rand -base64 32)" > $@
+
+suite-up: $(SUITE_SECRETS) ## Serve this app behind the dsa-proto suite gateway with Foundation sign-in
+	@test -f '$(SUITE_CA)' || { echo "Missing $(SUITE_CA): run make suite-up in dsa-proto first" >&2; exit 1; }
+	@docker network inspect slate-suite >/dev/null 2>&1 || { echo "Missing Docker network slate-suite: run make suite-up in dsa-proto first" >&2; exit 1; }
+	$(SUITE) up -d --build --wait
+	@echo "Meetings: $(SUITE_ORIGIN)"
+
+suite-status: ## Show suite stack status
+	$(SUITE) ps
+
+suite-logs: ## Follow suite stack logs
+	$(SUITE) logs -f --tail=200
+
+suite-fixture: ## Print a disposable suite meeting URL and enrollment tokens once
+	$(SUITE) exec -T -e CONFIRM_DEV_FIXTURE=suite-test-only -e DEV_WEB_ORIGIN=$(SUITE_ORIGIN) api node dist/dev-fixture-cli.js
+
+suite-fixture-cleanup: ## Delete one disposable suite meeting by exact UUID
+	@test -n "$(MEETING_ID)"
+	$(SUITE) exec -T -e CONFIRM_DEV_FIXTURE=suite-test-only -e DEV_WEB_ORIGIN=$(SUITE_ORIGIN) api node dist/dev-fixture-cleanup-cli.js "$(MEETING_ID)"
+
+suite-test: ## Run the Foundation sign-in browser test against the running suite stack
+	pnpm test:suite
+
+suite-down: ## Remove this repository's suite containers and data; the dsa-proto stack is untouched
+	$(SUITE) down --volumes
+
 backup-test: ## Run private journal backup and restore script tests
 	pnpm exec bats tests/backup-private-journal.bats tests/restore-private-journal.bats
 
@@ -135,6 +169,7 @@ build:
 compose-config:
 	docker compose config --quiet
 	docker compose --env-file deploy/staging.env.example -f deploy/compose.staging.yml config --quiet
+	IDENTITY_LINK_KEY=placeholder SLATE_LOCAL_CA=/dev/null POSTGRES_PASSWORD=placeholder docker compose --env-file deploy/suite.env -f deploy/compose.staging.yml -f deploy/compose.suite.yml config --quiet
 
 open-pilot-check:
 	@test -f .gitea/ISSUE_TEMPLATE/open-pilot-task.yaml

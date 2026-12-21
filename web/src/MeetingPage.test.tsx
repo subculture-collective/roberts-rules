@@ -2,19 +2,24 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createInitialState, type MeetingRole } from '@subculture/roberts-rules-meeting-domain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MeetingPage, meetingIdFromPath, type MeetingPageClients } from './MeetingPage';
+import { MeetingActionError } from './meeting-actions';
+import { MeetingPage, meetingIdFromPath, type MeetingIdentity, type MeetingPageClients } from './MeetingPage';
 
 const meetingId = '00000000-0000-4000-8000-000000000600';
 const profile = { id: 'browser', version: 1, quorum: { type: 'fixed' as const, minimum: 1 }, debate: { defaultDurationSeconds: 60 }, voteMethods: ['counted'] as const, motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' as const }, tiePolicy: 'motionFails' as const, overrides: { quorumIndependentActions: [] } };
 const state = { ...createInitialState(profile), phase: 'open' as const, version: 2, quorum: { met: true, present: 2, required: 1 } };
 afterEach(cleanup);
 
-function clients(current: () => Promise<{meetingId:string;actorId:string;role:MeetingRole}>): MeetingPageClients {
+const unauthenticated = async () => { throw new MeetingActionError('AUTHENTICATION_REQUIRED'); };
+const proof = { code: 'c'.repeat(43), verifier: 'v'.repeat(43) };
+function clients(current: () => Promise<{meetingId:string;actorId:string;role:MeetingRole}>, identityEnabled = false): MeetingPageClients {
   const actionListeners = new Set<(value:{status:'idle'|'pending'|'error';error?:string})=>void>();
   return {
     action: {
       current,
       redeem: vi.fn(async () => ({ meetingId, actorId: 'chair-1', role: 'chair' as MeetingRole })),
+      signIn: vi.fn(async () => ({ meetingId, actorId: 'delegate-1', role: 'delegate' as MeetingRole })),
+      identityConfig: vi.fn(async () => identityEnabled ? { enabled: true as const, foundationBaseUrl: 'https://foundation.example.org' } : { enabled: false as const }),
       revoke: vi.fn(async () => undefined),
       submit: vi.fn(async () => ({ accepted: true as const, events: [] })),
       subscribe: (listener) => { actionListeners.add(listener); listener({status:'idle'}); return () => actionListeners.delete(listener); },
@@ -49,5 +54,48 @@ describe('MeetingPage', () => {
     await act(async()=>screen.getByRole('button',{name:'Log out'}).click());
     await waitFor(()=>expect(screen.getByLabelText('Enrollment token')).toBeTruthy());
     expect(value.action.revoke).toHaveBeenCalledOnce();expect(value.projection.stop).toHaveBeenCalled();
+  });
+
+  it('hides DSA sign-in when the server has it off', async () => {
+    render(<MeetingPage meetingId={meetingId} clients={clients(unauthenticated)} identity={{ returned: { kind: 'none' }, start: vi.fn() }}/>);
+    await screen.findByLabelText('Enrollment token');
+    expect(screen.queryByLabelText('DSA handle')).toBeNull();
+    expect(screen.queryByLabelText('DSA handle to link (optional)')).toBeNull();
+  });
+
+  it('starts a DSA sign-in, and a link that carries the token through the handoff instead of redeeming it', async () => {
+    const identity: MeetingIdentity = { returned: { kind: 'none' }, start: vi.fn(async () => undefined) };
+    const value = clients(unauthenticated, true);
+    render(<MeetingPage meetingId={meetingId} clients={value} identity={identity}/>);
+    fireEvent.change(await screen.findByLabelText('DSA handle'), { target: { value: ' member.example.org ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with DSA handle' }));
+    await waitFor(() => expect(identity.start).toHaveBeenCalledWith({ handle: 'member.example.org', meetingId, foundationBaseUrl: 'https://foundation.example.org' }));
+    fireEvent.change(screen.getByLabelText('Enrollment token'), { target: { value: 'single-use-secret-token' } });
+    fireEvent.change(screen.getByLabelText('DSA handle to link (optional)'), { target: { value: 'member.example.org' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter and link handle' }));
+    await waitFor(() => expect(identity.start).toHaveBeenLastCalledWith({ handle: 'member.example.org', meetingId, foundationBaseUrl: 'https://foundation.example.org', enrollmentToken: 'single-use-secret-token' }));
+    expect(value.action.redeem).not.toHaveBeenCalled();
+  });
+
+  it('redeems a returned link once with the token and the proof', async () => {
+    const value = clients(unauthenticated, true);
+    const identity: MeetingIdentity = { returned: { kind: 'proof', proof, enrollmentToken: 'single-use-secret-token' }, start: vi.fn() };
+    render(<MeetingPage meetingId={meetingId} clients={value} identity={identity}/>);
+    await screen.findByRole('heading', { name: 'Meeting in open' });
+    expect(value.action.redeem).toHaveBeenCalledOnce();
+    expect(value.action.redeem).toHaveBeenCalledWith('single-use-secret-token', proof);
+  });
+
+  it('signs in with a returned proof, and shows a refusal without revealing more', async () => {
+    const value = clients(unauthenticated, true);
+    render(<MeetingPage meetingId={meetingId} clients={value} identity={{ returned: { kind: 'proof', proof }, start: vi.fn() }}/>);
+    await screen.findByRole('heading', { name: 'Meeting in open' });
+    expect(value.action.signIn).toHaveBeenCalledWith(proof);
+    cleanup();
+    const refused = clients(unauthenticated, true);
+    refused.action.signIn = vi.fn(async () => { throw new MeetingActionError('IDENTITY_INVALID'); });
+    render(<MeetingPage meetingId={meetingId} clients={refused} identity={{ returned: { kind: 'proof', proof }, start: vi.fn() }}/>);
+    await screen.findByText('That DSA handle cannot enter this meeting. Enter your enrollment token to link it to your seat.');
+    expect(screen.getByLabelText('Enrollment token')).toBeTruthy();
   });
 });

@@ -3,6 +3,8 @@ import type { Decision, MeetingCommand, MeetingRole } from '@subculture/roberts-
 export class MeetingActionError extends Error { constructor(readonly code: string) { super(code); } }
 export interface ActionState{status:'idle'|'pending'|'error';error?:string}
 export interface SessionInfo{meetingId:string;actorId:string;role:MeetingRole}
+export interface IdentityProof{code:string;verifier:string}
+export type IdentityConfig={enabled:false}|{enabled:true;foundationBaseUrl:string}
 
 export class MeetingActionClient {
   private state:ActionState={status:'idle'};private readonly listeners=new Set<(state:ActionState)=>void>();
@@ -10,9 +12,13 @@ export class MeetingActionClient {
   subscribe(listener:(state:ActionState)=>void):()=>void{this.listeners.add(listener);listener(this.state);return()=>this.listeners.delete(listener)}
   private update(state:ActionState){this.state=state;for(const listener of this.listeners)listener(state)}
   async current():Promise<SessionInfo>{const response=await this.fetcher(`${this.apiBase}/api/meetings/${this.meetingId}/session`,{credentials:'include'});if(!response.ok)throw new MeetingActionError((await this.errorCode(response))??`HTTP_${response.status}`);return response.json() as Promise<SessionInfo>}
-  async redeem(enrollmentToken:string):Promise<SessionInfo & {expiresAt:string}>{this.update({status:'pending'});try{
-    const response=await this.fetcher(`${this.apiBase}/api/meetings/${this.meetingId}/session`,{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({enrollmentToken})});
-    if(!response.ok)throw new MeetingActionError((await this.errorCode(response))??'ENROLLMENT_FAILED');const result=await response.json();this.update({status:'idle'});return result;}catch(error){this.update({status:'error',error:error instanceof MeetingActionError?error.code:'REQUEST_FAILED'});throw error;}
+  redeem(enrollmentToken:string,identityProof?:IdentityProof):Promise<SessionInfo & {expiresAt:string}>{return this.createSession(identityProof?{enrollmentToken,identityProof}:{enrollmentToken},'ENROLLMENT_FAILED')}
+  /** Signs in with a Foundation identity proof alone; the server answers 401 IDENTITY_INVALID for every refusal. */
+  signIn(identityProof:IdentityProof):Promise<SessionInfo & {expiresAt:string}>{return this.createSession({identityProof},'IDENTITY_INVALID')}
+  async identityConfig():Promise<IdentityConfig>{try{const response=await this.fetcher(`${this.apiBase}/api/identity/config`,{credentials:'same-origin'});if(!response.ok)return{enabled:false};const value=await response.json() as {enabled?:unknown;foundationBaseUrl?:unknown};return value.enabled===true&&typeof value.foundationBaseUrl==='string'?{enabled:true,foundationBaseUrl:value.foundationBaseUrl}:{enabled:false};}catch{return{enabled:false}}}
+  private async createSession(body:object,fallback:string):Promise<SessionInfo & {expiresAt:string}>{this.update({status:'pending'});try{
+    const response=await this.fetcher(`${this.apiBase}/api/meetings/${this.meetingId}/session`,{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+    if(!response.ok)throw new MeetingActionError((await this.errorCode(response))??fallback);const result=await response.json();this.update({status:'idle'});return result;}catch(error){this.update({status:'error',error:error instanceof MeetingActionError?error.code:'REQUEST_FAILED'});throw error;}
   }
   async submit(command:MeetingCommand,expectedVersion:number):Promise<Decision>{this.update({status:'pending'});try{
     const response=await this.fetcher(`${this.apiBase}/api/meetings/${this.meetingId}/commands`,{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({commandId:this.id(),expectedVersion,occurredAt:this.now(),command})});
