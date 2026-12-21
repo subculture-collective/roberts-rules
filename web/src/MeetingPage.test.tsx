@@ -12,7 +12,7 @@ afterEach(cleanup);
 
 const unauthenticated = async () => { throw new MeetingActionError('AUTHENTICATION_REQUIRED'); };
 const proof = { code: 'c'.repeat(43), verifier: 'v'.repeat(43) };
-function clients(current: () => Promise<{meetingId:string;actorId:string;role:MeetingRole}>, identityEnabled = false): MeetingPageClients {
+function clients(current: () => Promise<{meetingId:string;actorId:string;role:MeetingRole}>, identityEnabled = false, organization: () => Promise<{did:string|null;name:string|null}> = async () => ({ did: null, name: null })): MeetingPageClients {
   const actionListeners = new Set<(value:{status:'idle'|'pending'|'error';error?:string})=>void>();
   return {
     action: {
@@ -20,6 +20,7 @@ function clients(current: () => Promise<{meetingId:string;actorId:string;role:Me
       redeem: vi.fn(async () => ({ meetingId, actorId: 'chair-1', role: 'chair' as MeetingRole })),
       signIn: vi.fn(async () => ({ meetingId, actorId: 'delegate-1', role: 'delegate' as MeetingRole })),
       identityConfig: vi.fn(async () => identityEnabled ? { enabled: true as const, foundationBaseUrl: 'https://foundation.example.org' } : { enabled: false as const }),
+      organization: vi.fn(organization),
       revoke: vi.fn(async () => undefined),
       submit: vi.fn(async () => ({ accepted: true as const, events: [] })),
       subscribe: (listener) => { actionListeners.add(listener); listener({status:'idle'}); return () => actionListeners.delete(listener); },
@@ -43,6 +44,16 @@ describe('MeetingPage', () => {
     expect(screen.getByText('Checking meeting session…')).toBeTruthy();
     await screen.findByRole('heading', { name: 'Meeting in open' });
     expect(screen.getByRole('button', { name: 'Recess' })).toBeTruthy();
+  });
+
+  it('shows the stored organization name and keeps working without one', async () => {
+    const named = render(<MeetingPage meetingId={meetingId} clients={clients(async()=>({meetingId,actorId:'chair-1',role:'chair'}), false, async()=>({did:'did:plc:org',name:'Example Chapter'}))}/>);
+    await screen.findByRole('heading', { name: 'Meeting in open' });
+    await screen.findByText('Example Chapter');
+    named.unmount();
+    render(<MeetingPage meetingId={meetingId} clients={clients(async()=>({meetingId,actorId:'chair-1',role:'chair'}), false, async()=>{throw new Error('down')})}/>);
+    await screen.findByRole('heading', { name: 'Meeting in open' });
+    expect(screen.queryByText('Example Chapter')).toBeNull();
   });
 
   it('redeems a pasted token, clears it, and logs out', async () => {

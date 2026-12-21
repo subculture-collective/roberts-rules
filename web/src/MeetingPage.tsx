@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import type { ActionState, IdentityConfig, IdentityProof, MeetingActionClient, SessionInfo } from './meeting-actions';
+import type { ActionState, IdentityConfig, OrganizationInfo, IdentityProof, MeetingActionClient, SessionInfo } from './meeting-actions';
 import type { CompletedReturn } from './identity-handoff';
 import { MeetingActionClient as ActionClient, MeetingActionError } from './meeting-actions';
 import type { MeetingCommand } from '@subculture/roberts-rules-meeting-domain';
@@ -16,6 +16,7 @@ interface ActionPort {
   redeem(token: string, identityProof?: IdentityProof): Promise<SessionInfo>;
   signIn(identityProof: IdentityProof): Promise<SessionInfo>;
   identityConfig(): Promise<IdentityConfig>;
+  organization(): Promise<OrganizationInfo>;
   revoke(): Promise<void>;
   submit(command: MeetingCommand, expectedVersion: number): Promise<unknown>;
   subscribe(listener: (state: ActionState) => void): () => void;
@@ -57,6 +58,7 @@ export function MeetingPage({ meetingId, clients: provided, identity }: { meetin
   const [projection, setProjection] = useState<Projection>({ status: 'connecting' });
   const [action, setAction] = useState<ActionState>({ status: 'idle' });
   const [message, setMessage] = useState<string>();
+  const [organizationName, setOrganizationName] = useState<string | null>(null);
   const [identityConfig, setIdentityConfig] = useState<IdentityConfig>({ enabled: false });
   const mounted = useRef(true);
 
@@ -82,7 +84,10 @@ export function MeetingPage({ meetingId, clients: provided, identity }: { meetin
     if (!session) return;
     const unsubscribe = clients.projection.subscribe(setProjection);
     void clients.projection.start();
-    return () => { unsubscribe(); clients.projection.stop(); };
+    let current = true;
+    // The name is a courtesy; its absence never blocks the meeting.
+    void clients.action.organization().then((value) => { if (current) setOrganizationName(value.name); }).catch(() => undefined);
+    return () => { current = false; unsubscribe(); clients.projection.stop(); };
   }, [clients, session]);
 
   async function startIdentity(handle: string, enrollmentToken?: string) {
@@ -113,7 +118,7 @@ export function MeetingPage({ meetingId, clients: provided, identity }: { meetin
   if (checking) return <Status title="Checking meeting session…" detail="Confirming this browser's meeting-scoped access."/>;
   if (!session) return <EnrollmentForm pending={action.status==='pending'} message={message} onRedeem={redeem} onIdentitySignIn={identity&&identityConfig.enabled?(handle)=>startIdentity(handle):undefined}/>;
   if (!projection.state) return <Status title={projection.status==='error'?'Meeting unavailable':'Connecting to meeting…'} detail={projection.error ?? 'Loading the authoritative journal.'} action={<button type="button" onClick={()=>void logout()} className="underline">Log out</button>}/>;
-  return <div className="bg-[#ece8dc]"><div className="mx-auto flex max-w-7xl justify-end px-5 pt-4 sm:px-8"><button type="button" onClick={()=>void logout()} className="border border-[#1d201c] px-3 py-2 font-mono text-xs font-bold uppercase">Log out</button></div><LiveFloor state={projection.state} role={session.role} connection={projection.status} actions={{pending:action.status==='pending',message:message??action.error,submit:(command)=>void submit(command)}}/></div>;
+  return <div className="bg-[#ece8dc]"><div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 pt-4 sm:px-8"><p className="font-mono text-xs font-bold uppercase tracking-[0.18em] text-[#a2402d]">{organizationName}</p><button type="button" onClick={()=>void logout()} className="border border-[#1d201c] px-3 py-2 font-mono text-xs font-bold uppercase">Log out</button></div><LiveFloor state={projection.state} role={session.role} connection={projection.status} actions={{pending:action.status==='pending',message:message??action.error,submit:(command)=>void submit(command)}}/></div>;
 }
 
 function EnrollmentForm({pending,message,onRedeem,onIdentitySignIn}:{pending:boolean;message?:string;onRedeem:(token:string,linkHandle?:string)=>Promise<void>;onIdentitySignIn?:(handle:string)=>Promise<void>}) {

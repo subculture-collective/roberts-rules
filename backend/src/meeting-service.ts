@@ -3,6 +3,7 @@ import { canonicalStringify, createInitialState, decide, reduce, type Decision, 
 import type { Pool } from 'pg';
 import { withTransaction } from './db.js';
 import { PostgresMeetingStore } from './meeting-store.js';
+import type { OrganizationInfo } from './organization.js';
 
 export interface MeetingPrincipal { actorId: string; role: MeetingRole }
 export interface SubmitCommandInput { meetingId: string; commandId: string; expectedVersion: number; occurredAt: string; command: MeetingCommand }
@@ -14,8 +15,18 @@ export class MeetingServiceError extends Error {
 export class MeetingService {
   constructor(private readonly pool: Pool) {}
 
-  async createMeeting(id: string, profile: RulesProfile): Promise<void> {
-    await withTransaction(this.pool, (client) => new PostgresMeetingStore(client).createMeeting(id, profile));
+  async createMeeting(id: string, profile: RulesProfile, organization?: OrganizationInfo): Promise<void> {
+    await withTransaction(this.pool, (client) => new PostgresMeetingStore(client).createMeeting(id, profile, organization));
+  }
+
+  /** Reads the stored organization only; never calls the Foundation. */
+  async organization(id: string): Promise<OrganizationInfo | null> {
+    return withTransaction(this.pool, async (client) => {
+      const store = new PostgresMeetingStore(client);
+      const organization = await store.findOrganization(id);
+      if (!organization && !(await store.lockMeeting(id))) throw new MeetingServiceError('MEETING_NOT_FOUND');
+      return organization;
+    });
   }
 
   async submitCommand(principal: MeetingPrincipal, input: SubmitCommandInput): Promise<Decision> {

@@ -1,5 +1,6 @@
 import type { Decision, MeetingEvent, RulesProfile } from '@subculture/roberts-rules-meeting-domain';
 import type { PoolClient } from 'pg';
+import type { OrganizationInfo } from './organization.js';
 
 export interface StoredMeeting { id: string; profile: RulesProfile; aggregateVersion: number }
 export interface StoredCommandDecision { requestHash: string; decision: Decision }
@@ -7,8 +8,18 @@ export interface StoredCommandDecision { requestHash: string; decision: Decision
 export class PostgresMeetingStore {
   constructor(private readonly client: PoolClient) {}
 
-  async createMeeting(id: string, profile: RulesProfile): Promise<void> {
-    await this.client.query('INSERT INTO meetings (id, profile) VALUES ($1, $2::jsonb)', [id, JSON.stringify(profile)]);
+  async createMeeting(id: string, profile: RulesProfile, organization?: OrganizationInfo): Promise<void> {
+    await this.client.query('INSERT INTO meetings (id, profile, organization_did, organization_name) VALUES ($1, $2::jsonb, $3, $4)',
+      [id, JSON.stringify(profile), organization?.did ?? null, organization?.name ?? null]);
+  }
+
+  /** The organization stored at creation, or null when the meeting has none or does not exist. */
+  async findOrganization(id: string): Promise<OrganizationInfo | null> {
+    const result = await this.client.query<{ organization_did: string | null; organization_name: string | null }>(
+      'SELECT organization_did, organization_name FROM meetings WHERE id = $1', [id],
+    );
+    const row = result.rows[0];
+    return row?.organization_did ? { did: row.organization_did, name: row.organization_name } : null;
   }
 
   async lockMeeting(id: string): Promise<StoredMeeting | null> {
