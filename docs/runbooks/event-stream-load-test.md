@@ -4,7 +4,7 @@
 
 Use only a disposable PostgreSQL database and non-production meeting UUID. The fixture command deletes/recreates the confirmed meeting and its cascading sessions. It refuses a meeting containing journal events, but that is not permission to point it at production.
 
-Required: Node 22+, pnpm, PostgreSQL 17, API build, high open-file limit, and an absolute private session-file path. The session file contains live bearer tokens; keep mode `0600` and delete it after the run.
+Required: Node 24+, pnpm, PostgreSQL 17, API build, high open-file limit, and an absolute private session-file path. The session file contains live bearer tokens; keep mode `0600` and delete it after the run.
 
 ## Prepare
 

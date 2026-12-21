@@ -41,7 +41,7 @@ profiles. It does not bundle or reproduce prose from *Robert's Rules of Order*.
 
 ## Quick start
 
-You need Node.js 22 or later, pnpm and Docker with Compose.
+You need Node.js 24 or later, pnpm and Docker with Compose.
 
 ```sh
 make verify       # install, build, format, lint, tests and Compose checks
