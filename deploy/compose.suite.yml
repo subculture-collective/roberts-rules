@@ -1,0 +1,25 @@
+# Local-only overlay for compose.staging.yml: serves this app as meetings-web behind
+# the dsa-proto suite gateway, at https://meetings.slate.localtest.me:9443, with
+# Foundation sign-in turned on. Use it through `make suite-up`; see README.md.
+services:
+  api:
+    environment:
+      APP_ORIGIN: https://meetings.slate.localtest.me:9443
+      FOUNDATION_BASE_URL: https://app.slate.localtest.me:9443
+      IDENTITY_LINK_KEY: ${IDENTITY_LINK_KEY:?IDENTITY_LINK_KEY is required}
+      NODE_EXTRA_CA_CERTS: /run/slate/local-ca.crt
+    volumes:
+      - ${SLATE_LOCAL_CA:?SLATE_LOCAL_CA is required}:/run/slate/local-ca.crt:ro
+    # The gateway answers the *.slate.localtest.me names on this network.
+    networks: [private, slate-suite]
+
+  web:
+    networks:
+      private: {}
+      edge: {}
+      slate-suite:
+        aliases: [meetings-web]
+
+networks:
+  slate-suite:
+    external: true

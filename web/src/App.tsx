@@ -1,5 +1,5 @@
 import { AuthenticationRequired } from './LiveFloor';
-import { MeetingPage, meetingIdFromPath } from './MeetingPage';
+import { MeetingPage, meetingIdFromPath, type MeetingIdentity } from './MeetingPage';
 
 function LandingPage() {
   return (
@@ -117,10 +117,10 @@ function LandingPage() {
   );
 }
 
-export default function App({pathname = globalThis.location?.pathname ?? '/'}:{pathname?:string}) {
+export default function App({pathname = globalThis.location?.pathname ?? '/', identity}:{pathname?:string;identity?:MeetingIdentity}) {
   if (pathname.startsWith('/meetings/')) {
     const meetingId=meetingIdFromPath(pathname);
-    return meetingId?<MeetingPage meetingId={meetingId}/>:<main className="min-h-screen bg-[#ece8dc] p-8 text-[#1d201c]"><h1 className="font-serif text-4xl font-bold">Invalid meeting link</h1><p className="mt-3">Ask the meeting operator for the complete meeting URL.</p></main>;
+    return meetingId?<MeetingPage meetingId={meetingId} identity={identity}/>:<main className="min-h-screen bg-[#ece8dc] p-8 text-[#1d201c]"><h1 className="font-serif text-4xl font-bold">Invalid meeting link</h1><p className="mt-3">Ask the meeting operator for the complete meeting URL.</p></main>;
   }
   return <LandingPage/>;
 }
