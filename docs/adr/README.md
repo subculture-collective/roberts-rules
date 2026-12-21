@@ -12,6 +12,7 @@ Use ADRs for decisions that affect structure, dependencies, operations, security
 - [ADR 0006: Meeting-Scoped Stateful Sessions](0006-meeting-scoped-stateful-sessions.md)
 - [ADR 0007: ElectionGuard-Compatible Secret-Ballot Boundary](0007-electionguard-compatible-secret-ballot-boundary.md)
 - [ADR 0008: Primary/Standby LAN Authority](0008-primary-standby-lan-authority.md)
+- [ADR 0009: Foundation Identity Seat Link](0009-foundation-identity-seat-link.md)
 
 Suggested format:
 
