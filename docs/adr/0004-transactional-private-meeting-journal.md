@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. ADR 0011 replaces the same-version rule and lets the server set command times.
 
 ## Context
 

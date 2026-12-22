@@ -9,7 +9,7 @@ class FakeSocket implements SocketLike { onopen: (() => void) | null = null; onm
 describe('MeetingProjectionClient', () => {
   it('hydrates a snapshot, applies consecutive events, and ignores duplicates', async () => {
     const socket = new FakeSocket(); const projections: number[] = [];
-    const client = new MeetingProjectionClient('http://api.test', 'meeting-1', vi.fn().mockResolvedValue({ ok: true, json: async () => state }) as never, () => socket);
+    const client = new MeetingProjectionClient('http://api.test', 'meeting-1', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ state, profile }) }) as never, () => socket);
     client.subscribe((projection) => { if (projection.state) projections.push(projection.state.version); });
     await client.start(); socket.onopen?.();
     const event = { id: 'e2', type: 'MeetingOpened', aggregateVersion: 2, occurredAt: '2026-07-10T20:00:00.000Z', causationId: 'c2', payload: {} };
@@ -21,13 +21,13 @@ describe('MeetingProjectionClient', () => {
 
   it('reconnects from the last applied version after close', async () => {
     const sockets: FakeSocket[] = []; const schedule = vi.fn((callback: () => void) => callback());
-    const client = new MeetingProjectionClient('http://api.test', 'meeting-1', vi.fn().mockResolvedValue({ ok: true, json: async () => state }) as never, () => { const socket = new FakeSocket(); sockets.push(socket); return socket; }, schedule);
+    const client = new MeetingProjectionClient('http://api.test', 'meeting-1', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ state, profile }) }) as never, () => { const socket = new FakeSocket(); sockets.push(socket); return socket; }, schedule);
     await client.start(); sockets[0]?.onclose?.();
     expect(sockets).toHaveLength(2); expect(schedule).toHaveBeenCalled();
   });
 
   it('refreshes the authoritative snapshot when an event version has a gap', async () => {
-    const socket = new FakeSocket(); const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => state });
+    const socket = new FakeSocket(); const fetcher = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ state, profile }) });
     const client = new MeetingProjectionClient('http://api.test', 'meeting-1', fetcher as never, () => socket);
     await client.start();
     socket.onmessage?.({ data: JSON.stringify({ type: 'event', version: 3, event: { id: 'e3', type: 'MeetingOpened', aggregateVersion: 3, occurredAt: '2026-07-10T20:00:00.000Z', causationId: 'c3', payload: {} } }) });
@@ -37,7 +37,7 @@ describe('MeetingProjectionClient', () => {
 
   it('constructs a same-origin WebSocket URL when the API base is empty', async () => {
     let socketUrl = '';
-    const client = new MeetingProjectionClient('', 'meeting-1', vi.fn().mockResolvedValue({ ok: true, json: async () => state }) as never, (url) => { socketUrl = url; return new FakeSocket(); });
+    const client = new MeetingProjectionClient('', 'meeting-1', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ state, profile }) }) as never, (url) => { socketUrl = url; return new FakeSocket(); });
     await client.start();
     expect(socketUrl).toBe('ws://localhost/api/meetings/meeting-1/events?after=1');
   });

@@ -29,7 +29,7 @@ const invalidFixtures = [
   ['invalid-command-enum.jsonl', 2, /command.choice is invalid/],
   ['invalid-command-payload.jsonl', 2, /command.meetingId must be a string/],
   ['missing-correction-patch.jsonl', 2, /command.patch must be an object/],
-  ['invalid-profile-threshold.jsonl', 1, /profile.motionThreshold.numerator must be a positive integer/],
+  ['invalid-profile-threshold.jsonl', 1, /profile.motionThreshold.numerator must be an integer of at least 1/],
 ] as const
 
 describe('JSONL replay CLI', () => {

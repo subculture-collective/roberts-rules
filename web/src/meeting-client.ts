@@ -1,7 +1,7 @@
-import { reduce, type MeetingEvent, type MeetingState } from '@subculture/roberts-rules-meeting-domain';
+import { reduce, type MeetingEvent, type MeetingState, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
 
 export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'closed' | 'error';
-export interface Projection { status: ConnectionStatus; state?: MeetingState; error?: string }
+export interface Projection { status: ConnectionStatus; state?: MeetingState; profile?: RulesProfile; error?: string }
 export interface SocketLike { onopen: (() => void) | null; onmessage: ((event: { data: string }) => void) | null; onclose: (() => void) | null; onerror: (() => void) | null; close(): void }
 
 export class MeetingProjectionClient {
@@ -24,7 +24,7 @@ export class MeetingProjectionClient {
     try {
       const response = await this.fetcher(`${this.apiBase}/api/meetings/${this.meetingId}/snapshot`, { credentials: 'include' });
       if (!response.ok) throw new Error(`snapshot:${response.status}`);
-      const state = await response.json() as MeetingState; this.update({ status, state }); this.connect(state.version);
+      const { state, profile } = await response.json() as { state: MeetingState; profile: RulesProfile }; this.update({ status, state, profile }); this.connect(state.version);
     } catch (error) { this.update({ status: 'error', error: error instanceof Error ? error.message : String(error) }); }
   }
 
@@ -44,7 +44,7 @@ export class MeetingProjectionClient {
     const current = this.projection.state.version;
     if (message.version <= current) return;
     if (message.version !== current + 1) { this.socket?.close(); await this.refresh('reconnecting'); return; }
-    this.update({ status: this.projection.status, state: reduce(this.projection.state, message.event) });
+    this.update({ ...this.projection, state: reduce(this.projection.state, message.event) });
   }
 
   private update(projection: Projection) { this.projection = projection; for (const listener of this.listeners) listener(projection); }

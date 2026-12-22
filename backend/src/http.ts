@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { validateMeetingCommand, type Decision, type MeetingState, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
+import { validateMeetingCommand, validateRulesProfile, type Decision, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
 import { z } from 'zod';
 import { logFailure } from './log.js';
 import type { PrincipalProvider } from './principal.js';
-import { MeetingServiceError, type MeetingPrincipal, type SubmitCommandInput } from './meeting-service.js';
+import { MeetingServiceError, type MeetingPrincipal, type MeetingSnapshot, type SubmitCommandInput } from './meeting-service.js';
 import { OrganizationLookupUnavailableError, type OrganizationInfo, type OrganizationLookup } from './organization.js';
 import { clearSessionCookie, IdentityInvalidError, sessionCookie, type SessionPrincipalProvider } from './session-principal.js';
 
@@ -11,12 +11,10 @@ export interface MeetingApplication {
   createMeeting(id: string, profile: RulesProfile, organization?: OrganizationInfo): Promise<void>;
   organization(id: string): Promise<OrganizationInfo | null>;
   submitCommand(principal: MeetingPrincipal, input: SubmitCommandInput): Promise<Decision>;
-  snapshot(id: string): Promise<MeetingState>;
+  snapshot(id: string): Promise<MeetingSnapshot>;
 }
 
 const uuid = z.string().uuid();
-const datetime = z.iso.datetime({ offset: true });
-const profileSchema = z.object({ id: z.string().min(1), version: z.number().int().positive(), quorum: z.object({ type: z.literal('fixed'), minimum: z.number().int().nonnegative() }).strict(), debate: z.object({ defaultDurationSeconds: z.number().nonnegative() }).strict(), voteMethods: z.array(z.enum(['counted', 'rollCall', 'weighted', 'plurality', 'rankedChoice'])), motionThreshold: z.object({ numerator: z.number().int().positive(), denominator: z.number().int().positive(), basis: z.literal('votesCast') }).strict(), tiePolicy: z.enum(['motionFails', 'chairDecides']), overrides: z.object({ quorumIndependentActions: z.array(z.string()) }).strict() }).strict();
 // Proof format is checked by the exchange; any malformed proof is a failed proof (401 IDENTITY_INVALID).
 const identityProofSchema = z.object({ code: z.string().min(1).max(200), verifier: z.string().min(1).max(200) }).strict();
 const organizationDid = z.string().max(256).regex(/^did:[a-z0-9]+:[A-Za-z0-9._:%-]+$/);
@@ -25,7 +23,7 @@ const sessionRequestSchema = z.union([
   z.object({ enrollmentToken, identityProof: identityProofSchema.optional() }).strict(),
   z.object({ identityProof: identityProofSchema }).strict(),
 ]);
-const commandRequestSchema = z.object({ commandId: z.string().min(1), expectedVersion: z.number().int().nonnegative(), occurredAt: datetime, command: z.record(z.string(), z.unknown()) }).strict();
+const commandRequestSchema = z.object({ commandId: z.string().min(1), expectedVersion: z.number().int().nonnegative(), command: z.record(z.string(), z.unknown()) }).strict();
 
 async function body(request: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = []; let size = 0;
@@ -67,7 +65,8 @@ export function createHttpHandler(application: MeetingApplication, principals: P
       if (request.method === 'POST' && url.pathname === '/api/meetings') {
         const principal = await principals.authenticate(request); if (!principal) throw new HttpError(401, 'AUTHENTICATION_REQUIRED');
         if (principal.role !== 'administrator') throw new HttpError(403, 'ROLE_FORBIDDEN');
-        const parsed = z.object({ id: uuid, profile: profileSchema, organizationDid: organizationDid.optional() }).strict().parse(await body(request));
+        const parsed = z.object({ id: uuid, profile: z.unknown(), organizationDid: organizationDid.optional() }).strict().parse(await body(request));
+        let profile: RulesProfile; try { profile = validateRulesProfile(parsed.profile) } catch { throw new HttpError(400, 'REQUEST_INVALID') }
         // With no Foundation configured the DID is kept as given, unchecked and without a name. With one, it must resolve.
         let organization: OrganizationInfo | undefined = parsed.organizationDid ? { did: parsed.organizationDid, name: null } : undefined;
         if (organization && organizations) {
@@ -75,7 +74,7 @@ export function createHttpHandler(application: MeetingApplication, principals: P
           catch (error) { if (error instanceof OrganizationLookupUnavailableError) throw new HttpError(503, 'FOUNDATION_UNAVAILABLE'); throw error; }
           if (!organization) throw new HttpError(422, 'ORGANIZATION_UNKNOWN');
         }
-        await application.createMeeting(parsed.id, parsed.profile, organization); send(response, 201, { id: parsed.id, version: 0 }); return;
+        await application.createMeeting(parsed.id, profile, organization); send(response, 201, { id: parsed.id, version: 0 }); return;
       }
       const commandMatch = url.pathname.match(/^\/api\/meetings\/([^/]+)\/commands$/);
       const snapshotMatch = url.pathname.match(/^\/api\/meetings\/([^/]+)\/snapshot$/);
@@ -88,7 +87,7 @@ export function createHttpHandler(application: MeetingApplication, principals: P
         if ('actorId' in raw || 'role' in raw) throw new HttpError(400, 'ENVELOPE_AUTHORITY_FORBIDDEN');
         const parsed = commandRequestSchema.parse(raw);
         let command; try { command = validateMeetingCommand(parsed.command) } catch { throw new HttpError(400, 'COMMAND_INVALID') }
-        const decision = await application.submitCommand(principal, { meetingId, commandId: parsed.commandId, expectedVersion: parsed.expectedVersion, occurredAt: parsed.occurredAt, command });
+        const decision = await application.submitCommand(principal, { meetingId, commandId: parsed.commandId, expectedVersion: parsed.expectedVersion, command });
         send(response, 200, decision); return;
       }
       if (request.method === 'GET' && organizationMatch) { send(response, 200, (await application.organization(meetingId)) ?? { did: null, name: null }); return; }

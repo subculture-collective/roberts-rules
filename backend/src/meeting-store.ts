@@ -23,20 +23,20 @@ export class PostgresMeetingStore {
     return row?.organization_did ? { did: row.organization_did, name: row.organization_name } : null;
   }
 
-  async lockMeeting(id: string): Promise<StoredMeeting | null> {
+  async findMeeting(id: string): Promise<StoredMeeting | null> { return this.selectMeeting(id, ''); }
+
+  /** Holds the meeting until the transaction ends, so commands are decided one at a time. */
+  async lockMeeting(id: string): Promise<StoredMeeting | null> { return this.selectMeeting(id, ' FOR UPDATE'); }
+
+  private async selectMeeting(id: string, lock: '' | ' FOR UPDATE'): Promise<StoredMeeting | null> {
     const result = await this.client.query<{ id: string; profile: RulesProfile; aggregate_version: string }>(
-      'SELECT id, profile, aggregate_version FROM meetings WHERE id = $1 FOR UPDATE', [id],
+      `SELECT id, profile, aggregate_version FROM meetings WHERE id = $1${lock}`, [id],
     );
     const row = result.rows[0];
     return row ? { id: row.id, profile: row.profile, aggregateVersion: Number(row.aggregate_version) } : null;
   }
 
-  async loadEvents(id: string): Promise<MeetingEvent[]> {
-    const result = await this.client.query<{ event: MeetingEvent }>(
-      'SELECT event FROM meeting_events WHERE meeting_id = $1 ORDER BY aggregate_version', [id],
-    );
-    return result.rows.map((row) => row.event);
-  }
+  async loadEvents(id: string): Promise<MeetingEvent[]> { return this.loadEventsAfter(id, 0); }
 
   async loadEventsAfter(id: string, version: number): Promise<MeetingEvent[]> {
     const result = await this.client.query<{ event: MeetingEvent }>(

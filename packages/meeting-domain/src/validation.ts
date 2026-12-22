@@ -1,4 +1,4 @@
-import type { MeetingCommand, MeetingRole } from './types.js'
+import type { MeetingCommand, MeetingRole, RulesProfile } from './types.js'
 
 const roles = new Set<MeetingRole>(['administrator','chair','parliamentarian','secretary','teller','delegate','alternate','participant','observer','technicalOperator'])
 const fields: Record<MeetingCommand['type'], readonly string[]> = {
@@ -49,6 +49,31 @@ export function validateMeetingCommand(value: unknown): MeetingCommand {
   return value as MeetingCommand
 }
 
+export function validateRulesProfile(value: unknown): RulesProfile {
+  const profile = object(value, 'profile')
+  exact(profile, ['id','version','quorum','debate','voteMethods','motionThreshold','thresholds','tiePolicy','overrides'], 'profile')
+  string(profile.id, 'profile.id'); if (!profile.id.trim()) throw new Error('profile.id must not be empty')
+  integer(profile.version, 'profile.version', 1)
+  const quorum = object(profile.quorum, 'profile.quorum'); exact(quorum, ['type','minimum'], 'profile.quorum')
+  if (quorum.type !== 'fixed') throw new Error('profile.quorum.type must be fixed')
+  integer(quorum.minimum, 'profile.quorum.minimum', 0)
+  const debate = object(profile.debate, 'profile.debate'); exact(debate, ['defaultDurationSeconds'], 'profile.debate')
+  if (typeof debate.defaultDurationSeconds !== 'number' || !Number.isFinite(debate.defaultDurationSeconds) || debate.defaultDurationSeconds < 0) throw new Error('profile.debate.defaultDurationSeconds must be nonnegative')
+  if (!Array.isArray(profile.voteMethods) || profile.voteMethods.some((method) => !voteMethods.includes(method as string))) throw new Error('profile.voteMethods is invalid')
+  threshold(profile.motionThreshold, 'profile.motionThreshold')
+  if (profile.thresholds !== undefined) for (const [name, entry] of Object.entries(object(profile.thresholds, 'profile.thresholds'))) threshold(entry, `profile.thresholds.${name}`)
+  if (profile.tiePolicy !== 'motionFails' && profile.tiePolicy !== 'chairDecides') throw new Error('profile.tiePolicy is invalid')
+  const overrides = object(profile.overrides, 'profile.overrides'); exact(overrides, ['quorumIndependentActions'], 'profile.overrides')
+  stringArray(overrides.quorumIndependentActions, 'profile.overrides.quorumIndependentActions')
+  return value as RulesProfile
+}
+
+function threshold(value: unknown, name: string) {
+  const entry = object(value, name); exact(entry, ['numerator','denominator','basis'], name)
+  integer(entry.numerator, `${name}.numerator`, 1); integer(entry.denominator, `${name}.denominator`, 1)
+  if (Number(entry.numerator) > Number(entry.denominator)) throw new Error(`${name} must not exceed one`)
+  if (entry.basis !== 'votesCast') throw new Error(`${name}.basis must be votesCast`)
+}
 function validatePatch(value: unknown) {
   const patch = object(value, 'command.patch'); string(patch.type, 'command.patch.type')
   const variants: Record<string, readonly string[]> = { motionText:['motionId','correctedText'], agendaTitle:['itemId','correctedTitle'], motionDisposition:['motionId','correctedDisposition'] }
@@ -56,7 +81,7 @@ function validatePatch(value: unknown) {
   exact(patch, ['type', ...keys], 'command.patch'); for (const key of keys) string(patch[key], `command.patch.${key}`)
 }
 function validateOpenVote(command: Record<string, unknown>) {
-  if (!['counted','rollCall','weighted','plurality','rankedChoice'].includes(String(command.method))) throw new Error('command.method is invalid')
+  if (!voteMethods.includes(String(command.method))) throw new Error('command.method is invalid')
   optionalString(command.threshold, 'command.threshold')
   if (command.method === 'plurality' || command.method === 'rankedChoice') {
     if (command.weights !== undefined) throw new Error('command.weights is not allowed')
@@ -92,6 +117,8 @@ function validateCastVote(command: Record<string, unknown>) {
 function object(value: unknown, name: string): Record<string, unknown> { if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${name} must be an object`); return value as Record<string, unknown> }
 function exact(value: Record<string, unknown>, keys: readonly string[], name: string) { const allowed = new Set(keys); for (const key of Object.keys(value)) if (!allowed.has(key)) throw new Error(`${name}.${key} is not allowed`) }
 const MAX_TEXT = 10_000
+const voteMethods: readonly string[] = ['counted','rollCall','weighted','plurality','rankedChoice'] satisfies RulesProfile['voteMethods']
+function integer(value: unknown, name: string, minimum: number) { if (!Number.isSafeInteger(value) || Number(value) < minimum) throw new Error(`${name} must be an integer of at least ${minimum}`) }
 function string(value: unknown, name: string): asserts value is string { if (typeof value !== 'string') throw new Error(`${name} must be a string`); if (value.length > MAX_TEXT) throw new Error(`${name} is too long`) }
 function optionalString(value: unknown, name: string) { if (value !== undefined) string(value, name) }
 function stringArray(value: unknown, name: string): asserts value is string[] { if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) throw new Error(`${name} must be a string array`) }
