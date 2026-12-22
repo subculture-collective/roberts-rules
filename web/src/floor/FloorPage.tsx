@@ -16,7 +16,8 @@ export function FloorPage({ desk, connection, message, onDismiss, onLeave, ...fl
   desk: Desk; connection: ConnectionStatus; message?: string; onDismiss: () => void; onLeave: () => Promise<boolean>;
 }) {
   const { title, organizationName } = floor.info;
-  const atDoor = (floor.me.role === 'chair' || floor.me.role === 'secretary') && floor.state.phase !== 'adjourned';
+  const officer = floor.me.role === 'chair' || floor.me.role === 'secretary';
+  const atDoor = officer && floor.state.phase !== 'adjourned';
   const { requests, reload } = useJoinRequests(atDoor ? desk.load : undefined);
   const waiting = requests?.waiting.length ?? 0;
   return <FloorProvider {...floor}><div className="mx-auto max-w-6xl px-4 pb-28 sm:px-6">
@@ -28,7 +29,7 @@ export function FloorPage({ desk, connection, message, onDismiss, onLeave, ...fl
     <div role="status">{waiting > 0 && <p className="mt-4 rounded bg-warn-tint px-3 py-2 text-warn-text"><a href="#joining" className="font-bold underline">{waiting === 1 ? '1 person is' : `${waiting} people are`} waiting to join</a></p>}</div>
     <main className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <div className="space-y-4"><Question/><Ballot/><RunMeeting/><MemberActions/></div>
-      <div className="space-y-4"><Speakers/><Agenda/>{requests && <Joining desk={desk} requests={requests} reload={reload}/>}<People/><Decisions/></div>
+      <div className="space-y-4"><Speakers/><Agenda/>{requests && <Joining desk={desk} requests={requests} reload={reload}/>}<People/><Decisions/>{officer && <p><a href={`${desk.link}/minutes`} target="_blank" className="font-bold underline">Draft minutes (opens in a new tab)</a></p>}</div>
     </main>
     <div aria-live="assertive" className="fixed inset-x-0 bottom-0 mx-auto max-w-6xl p-4">
       {message && <div className="flex items-center justify-between gap-3 rounded border-2 border-danger-text bg-danger-tint p-3 text-danger-text"><p>{message}</p><Button onClick={onDismiss}>OK</Button></div>}

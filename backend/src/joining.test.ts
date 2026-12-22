@@ -3,11 +3,13 @@ import type { Decision, MeetingCommand } from '@subculture/roberts-rules-meeting
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migrate } from './db.js';
+import { issueEnrollment } from './enrollment-cli.js';
 import { MeetingJoining } from './joining.js';
 import { MeetingService } from './meeting-service.js';
 import { defaultRules, personName, setUpMeeting } from './meeting-setup.js';
 import { createApp } from './server.js';
 import { SessionPrincipalProvider } from './session-principal.js';
+import { PostgresSessionStore } from './session-store.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const origin = 'https://meetings.example.org';
@@ -183,6 +185,26 @@ describe.skipIf(!databaseUrl)('joining a meeting', () => {
     expect((await secretary.call('GET', '/join-requests')).status).toBe(401);
     expect((await new Browser().ask('Ana')).status).toBe(201);
     expect(Number((await pool.query('SELECT count(*) FROM meeting_join_requests WHERE meeting_id=$1', [meetingId])).rows[0].count)).toBe(1);
+  });
+
+  it('gives officers the minutes, with the names of the people in them', async () => {
+    const ana = await admitted('Ana Ruiz');
+    expect((await ana.call('GET', '/minutes')).body).toEqual({ error: 'ROLE_FORBIDDEN' });
+    await chair.command({ type: 'OpenMeeting' });
+    const { body } = await secretary.call('GET', '/minutes');
+    expect(body).toMatchObject({
+      minutes: { openedAt: expect.any(String), quorum: { required: 2, atOpening: 1 }, attendance: [{ participantId: await idOf('Ana Ruiz') }] },
+      info: { title: 'December general meeting', names: { 'chair-1': 'Rosa', [await idOf('Ana Ruiz')]: 'Ana Ruiz' } },
+    });
+    expect((body.officers as unknown[])).toHaveLength(2);
+    expect(body.officers).toEqual(expect.arrayContaining([{ participantId: 'chair-1', role: 'chair' }, { participantId: 'secretary-1', role: 'secretary' }]));
+
+    // Long after the meeting, an operator's token still gets the secretary back in for them.
+    await chair.command({ type: 'AdjournMeeting' });
+    const later = new Browser();
+    const enrollmentToken = await issueEnrollment(new PostgresSessionStore(pool), { meetingId, participantId: 'secretary-1', role: 'secretary', ttlMinutes: 10 });
+    expect((await later.call('POST', '/session', { enrollmentToken })).status).toBe(201);
+    expect((await later.call('GET', '/minutes')).body).toMatchObject({ minutes: { adjournedAt: expect.any(String) } });
   });
 
   it('says when there is no meeting', async () => {

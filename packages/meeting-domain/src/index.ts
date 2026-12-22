@@ -1,9 +1,11 @@
 export { canonicalStringify } from './canonical.js'
 export { decide, permits } from './decide.js'
+export { draftMinutes } from './minutes.js'
 export { replay } from './replay.js'
 export { createInitialState, reduce } from './reduce.js'
 export { validateMeetingCommand, validateRulesProfile } from './validation.js'
 export { tallyBinaryVote, tallyPluralityVote, tallyRankedChoiceVote, tallyWeightedVote } from './vote-strategies.js'
+export type { Minutes, MinutesMotion } from './minutes.js'
 export type { ReplayResult } from './replay.js'
 export type { BinaryVoteTally, PluralityVoteTally, RankedChoiceVoteTally, WeightedVoteTally } from './vote-strategies.js'
 export type {
