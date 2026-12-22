@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { canonicalStringify, createInitialState, decide, reduce, type Decision, type MeetingCommand, type MeetingEvent, type MeetingRole, type MeetingState, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
 import type { Pool, PoolClient } from 'pg';
 import { withTransaction } from './db.js';
-import { PostgresMeetingStore, type MeetingInfo, type StoredMeeting } from './meeting-store.js';
+import { PostgresMeetingStore, type MeetingInfo, type NamedEvent, type StoredMeeting } from './meeting-store.js';
 
 export interface MeetingPrincipal { actorId: string; role: MeetingRole }
 export interface SubmitCommandInput { meetingId: string; commandId: string; expectedVersion: number; command: MeetingCommand }
@@ -45,12 +45,13 @@ export class MeetingService {
   }
 
   /** The journal after a version the caller already applied, in order. */
-  async loadAfter(id: string, version: number): Promise<MeetingEvent[]> {
-    return new PostgresMeetingStore(this.pool).loadEventsAfter(id, version);
+  async loadAfter(id: string, version: number): Promise<NamedEvent[]> {
+    return new PostgresMeetingStore(this.pool).loadNamedEventsAfter(id, version);
   }
 
-  async snapshot(id: string): Promise<MeetingSnapshot> {
-    const store = new PostgresMeetingStore(this.pool);
+  /** Pass a client to read inside a transaction. */
+  async snapshot(id: string, client: Pool | PoolClient = this.pool): Promise<MeetingSnapshot> {
+    const store = new PostgresMeetingStore(client);
     const meeting = await store.findMeeting(id);
     if (!meeting) throw new MeetingServiceError('MEETING_NOT_FOUND');
     const { state } = await this.project(store, meeting);

@@ -2,7 +2,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createInitialState, decide, reduce, type MeetingCommand, type MeetingRole, type MeetingState, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { JoinRequests } from '../meeting-actions';
 import { FloorPage } from './FloorPage';
+import type { Desk } from './Joining';
 
 const rules: RulesProfile = {
   id: 'chapter', version: 1, quorum: { type: 'fixed', minimum: 2 }, debate: { defaultDurationSeconds: 600, speakerSeconds: 120 },
@@ -11,6 +13,10 @@ const rules: RulesProfile = {
 };
 const roles: Record<string, MeetingRole> = { chair: 'chair', secretary: 'secretary', ana: 'delegate', ben: 'delegate', cam: 'delegate', dee: 'observer' };
 
+let requests: JoinRequests;
+let asked: unknown[][];
+const record = (kind: string) => async (...args: unknown[]) => { asked.push([kind, ...args]); return true; };
+const desk: Desk = { link: 'https://meetings.example.org/meetings/m', load: async () => requests, setOpen: record('setOpen'), admit: record('admit'), refuse: record('refuse'), add: record('add'), remove: record('remove') };
 const info = { title: null, organizationName: 'Example Chapter', names: {} };
 
 let state: MeetingState;
@@ -20,7 +26,7 @@ let refused: string[];
 let page: ReturnType<typeof render>;
 
 /** The page as one person sees it, with the real rules deciding every command. */
-const view = () => <FloorPage state={state} profile={rules} me={{ actorId: viewer, role: roles[viewer]! }} info={info} clockOffset={0} disabled={false}
+const view = () => <FloorPage desk={desk} state={state} profile={rules} me={{ actorId: viewer, role: roles[viewer]! }} info={info} clockOffset={0} disabled={false}
   connection="live" onDismiss={() => undefined} onLeave={async () => true} send={async (command) => as(viewer, command)}/>;
 function as(actorId: string, command: MeetingCommand): boolean {
   count += 1;
@@ -39,7 +45,7 @@ async function fill(form: string, values: Record<string, string>) {
 }
 
 beforeEach(() => {
-  state = createInitialState(rules); count = 0; refused = []; viewer = 'chair'; page = undefined as never;
+  state = createInitialState(rules); count = 0; refused = []; requests = { open: true, waiting: [] }; asked = []; viewer = 'chair'; page = undefined as never;
   as('chair', { type: 'InitializeMeeting', meetingId: 'm1' });
   for (const participantId of ['ana', 'ben', 'cam']) as('secretary', { type: 'CheckInParticipant', participantId, participantRole: 'delegate' });
 });
@@ -132,12 +138,48 @@ describe('FloorPage', () => {
   });
 
   it('checks people in and out, and seats an alternate', async () => {
-    open(); look('secretary');
-    await press('Check in someone else'); await fill('Check in someone else', { 'Participant ID': 'alt', Role: 'alternate', 'If an alternate, for whom?': 'cam' });
+    open(); as('secretary', { type: 'CheckInParticipant', participantId: 'alt', participantRole: 'alternate', alternateFor: 'cam' }); look('secretary');
     expect(button('Let vote')).toBeNull();
     await press('Check out cam'); await press('Let vote');
     expect(state.attendance.alt).toMatchObject({ active: true, alternateFor: 'cam' });
     await press('Check in cam'); expect(state.attendance.alt!.active).toBe(false);
+  });
+
+  it('lets people in with one press, or with another part or office', async () => {
+    requests = { open: true, waiting: [{ id: 'r1', name: 'Dee Lopez', askedAt: '' }, { id: 'r2', name: 'ana', askedAt: '' }] };
+    open(); look('secretary');
+    expect(await screen.findByText('2 people are waiting to join')).toBeTruthy();
+    await press('Let in as a voting member: Dee Lopez');
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Other choices' })[0]!); });
+    await fill('Other choices', { 'Takes part as': 'alternate', 'If an alternate, for whom?': 'cam', Office: 'teller' });
+    await press('Refuse: Dee Lopez');
+    await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Other choices' })[0]!); });
+    await fill('Other choices', { 'Coming back?': 'ben' });
+    expect(asked).toEqual([
+      ['admit', 'r1', { name: 'Dee Lopez', seat: 'delegate' }], ['admit', 'r1', { name: 'Dee Lopez', seat: 'alternate', alternateFor: 'cam', office: 'teller' }],
+      ['refuse', 'r1'], ['admit', 'r1', { participantId: 'ben' }],
+    ]);
+  });
+
+  it('offers the seat back to someone who asks again under their name', async () => {
+    requests = { open: true, waiting: [{ id: 'r1', name: 'ANA RUIZ', askedAt: '' }] };
+    page = render(<FloorPage desk={desk} state={state} profile={rules} info={{ ...info, names: { ana: 'Ana Ruiz' } }} me={{ actorId: 'secretary', role: 'secretary' }}
+      clockOffset={0} disabled={false} connection="live" onDismiss={() => undefined} onLeave={async () => true} send={async () => false}/>);
+    await screen.findByText('1 person is waiting to join');
+    await press('Let back in: ANA RUIZ');
+    expect(asked).toEqual([['admit', 'r1', { participantId: 'ana' }]]);
+  });
+
+  it('opens and closes the door, shares the link, and adds and removes people', async () => {
+    requests = { open: false, waiting: [] };
+    look('chair'); await screen.findByText('Nobody new can ask to join.');
+    await press('Let people ask to join');
+    expect((screen.getByLabelText('Meeting link') as HTMLInputElement).value).toBe(desk.link);
+    expect(screen.getByRole('img', { name: 'QR code of the meeting link', hidden: true })).toBeTruthy();
+    await press('Add someone without a device'); await fill('Add someone without a device', { Name: 'Eli' });
+    await press('Remove someone'); await fill('Remove someone', { 'Who?': 'ben' });
+    expect(asked).toEqual([['setOpen', true], ['add', { name: 'Eli', seat: 'delegate' }], ['remove', 'ben']]);
+    look('ana'); expect(screen.queryByRole('region', { name: 'People joining' })).toBeNull();
   });
 
   it('lets a secretary who is a member vote, and a chair vote but not debate', async () => {
@@ -158,7 +200,7 @@ describe('FloorPage', () => {
 
   it('calls the meeting and its people by name', () => {
     open(); as('ana', { type: 'IntroduceMotion', motionId: 'm', text: 'Hold a picnic' });
-    page = render(<FloorPage state={state} profile={rules} info={{ title: 'December general meeting', organizationName: 'Example Chapter', names: { ana: 'Ana Ruiz' } }} me={{ actorId: 'ben', role: 'delegate' }}
+    page = render(<FloorPage desk={desk} state={state} profile={rules} info={{ title: 'December general meeting', organizationName: 'Example Chapter', names: { ana: 'Ana Ruiz' } }} me={{ actorId: 'ben', role: 'delegate' }}
       clockOffset={0} disabled={false} connection="live" onDismiss={() => undefined} onLeave={async () => true} send={async () => false}/>);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('December general meeting');
     expect(screen.getByText('Example Chapter')).toBeTruthy();
@@ -175,7 +217,7 @@ describe('FloorPage', () => {
 
   it('keeps what was typed when a command is not accepted, and returns focus when a form closes', async () => {
     open(); viewer = 'ana';
-    page = render(<FloorPage state={state} profile={rules} me={{ actorId: 'ana', role: 'delegate' }} info={info} clockOffset={0} disabled={false} connection="reconnecting" onDismiss={() => undefined} onLeave={async () => true} send={async () => false}/>);
+    page = render(<FloorPage desk={desk} state={state} profile={rules} me={{ actorId: 'ana', role: 'delegate' }} info={info} clockOffset={0} disabled={false} connection="reconnecting" onDismiss={() => undefined} onLeave={async () => true} send={async () => false}/>);
     expect(screen.getByText(/What you see may be out of date/)).toBeTruthy();
     await press('Make a motion'); await fill('Make a motion', { 'What should the meeting decide?': 'Hold a picnic' });
     expect((screen.getByLabelText('What should the meeting decide?') as HTMLTextAreaElement).value).toBe('Hold a picnic');

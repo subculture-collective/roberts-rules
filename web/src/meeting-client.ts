@@ -103,11 +103,14 @@ export class MeetingProjectionClient {
 
   /** Applies one message. False when this copy of the meeting can no longer follow the journal. */
   private apply(data: string): boolean {
-    const message = JSON.parse(data) as { type: string; event?: MeetingEvent };
-    const state = this.projection.state!;
+    const message = JSON.parse(data) as { type: string; event?: MeetingEvent; name?: string };
+    const { state, info } = this.projection as Snapshot;
     if (message.type !== 'event' || !message.event || message.event.aggregateVersion <= state.version) return true;
-    try { this.update({ state: reduce(state, message.event) }); return true; }
-    catch { return false; }
+    try {
+      const arrived = message.event.type === 'ParticipantCheckedIn' && message.name !== undefined ? { [message.event.payload.record.participantId]: message.name } : {};
+      this.update({ state: reduce(state, message.event), info: { ...info, names: { ...info.names, ...arrived } } });
+      return true;
+    } catch { return false; }
   }
 
   /** Drops the current connection and starts again from a snapshot. */

@@ -70,7 +70,7 @@ integration('MeetingService', () => {
       await submit(clocked, chair, 1, { type: 'CheckInParticipant', participantId: 'member-1', participantRole: 'delegate' });
       clock = '2026-12-22T19:05:00.000Z';
       await submit(clocked, chair, 1, { type: 'CheckInParticipant', participantId: 'member-2', participantRole: 'delegate' });
-      expect((await clocked.loadAfter(other, 0)).map((event) => event.occurredAt)).toEqual([
+      expect((await clocked.loadAfter(other, 0)).map(({ event }) => event.occurredAt)).toEqual([
         '2026-12-22T19:00:00.000Z', '2026-12-22T19:00:00.000Z', '2026-12-22T19:05:00.000Z', '2026-12-22T19:05:00.000Z']);
     });
 

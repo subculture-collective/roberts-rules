@@ -8,12 +8,13 @@ import type { PrincipalProvider } from './principal.js';
 
 const meetingId = '00000000-0000-4000-8000-000000000050';
 const event = (version: number): MeetingEvent => ({ id: `e${version}`, type: 'MeetingOpened', aggregateVersion: version, occurredAt: '2026-07-10T20:00:00.000Z', causationId: `c${version}`, payload: {} });
+const named = (version: number, name: string | null = null) => ({ event: event(version), name });
 const closers: (() => void)[] = [];
 afterEach(() => { for (const close of closers.splice(0)) close(); });
 
 const observer = { actorId: 'observer-1', role: 'observer' as const };
 interface Overrides { authenticate?: PrincipalProvider['authenticate']; loadAfter?: MeetingEventLoader['loadAfter']; heartbeatMs?: number }
-async function fixture({ authenticate = async () => observer, loadAfter = async (_id, after) => [event(2), event(3)].filter((item) => item.aggregateVersion > after), heartbeatMs }: Overrides = {}) {
+async function fixture({ authenticate = async () => observer, loadAfter = async (_id, after) => [named(2), named(3)].filter(({ event: { aggregateVersion } }) => aggregateVersion > after), heartbeatMs }: Overrides = {}) {
   const http = createServer((_request, response) => response.end('ok')); let wake: (id: string | null) => void = () => undefined;
   const stream = new MeetingEventStream(http, { authenticate }, { loadAfter }, { subscribe: (callback) => { wake = callback; return () => undefined; } }, heartbeatMs);
   await new Promise<void>((resolve) => http.listen(0, resolve));
@@ -60,9 +61,9 @@ describe('MeetingEventStream', () => {
   });
 
   it('delivers an event committed while an earlier query is still running', async () => {
-    const committed = [event(2)]; let release: () => void = () => undefined; let queries = 0;
+    const committed = [named(2)]; let release: () => void = () => undefined; let queries = 0;
     const { url, wakeup } = await fixture({ loadAfter: async (_id, after) => {
-      const rows = committed.filter((item) => item.aggregateVersion > after);
+      const rows = committed.filter((item) => item.event.aggregateVersion > after);
       if (++queries === 1) await new Promise<void>((resolve) => { release = resolve; });
       return rows;
     } });
@@ -70,7 +71,7 @@ describe('MeetingEventStream', () => {
     const versions: number[] = [];
     const received = new Promise<void>((resolve) => socket.on('message', (data) => { const frame = JSON.parse(data.toString()) as { version?: number }; if (frame.version) versions.push(frame.version); if (versions.length === 2) resolve(); }));
     await vi.waitFor(() => expect(queries).toBe(1));
-    committed.push(event(3)); wakeup(meetingId); release();
+    committed.push(named(3)); wakeup(meetingId); release();
     await received;
     expect(versions).toEqual([2, 3]);
   });
@@ -89,13 +90,13 @@ describe('MeetingEventStream', () => {
     await expect(closeCode(socket)).resolves.toBe(SESSION_ENDED);
   });
 
-  it('wakes every meeting after missed notifications', async () => {
-    const committed: MeetingEvent[] = [];
-    const { url, wakeup } = await fixture({ loadAfter: async (_id, after) => committed.filter((item) => item.aggregateVersion > after) });
+  it('wakes every meeting after missed notifications, and names people as they arrive', async () => {
+    const committed: ReturnType<typeof named>[] = [];
+    const { url, wakeup } = await fixture({ loadAfter: async (_id, after) => committed.filter((item) => item.event.aggregateVersion > after) });
     const socket = new WebSocket(url); closers.push(() => socket.close());
     await new Promise<void>((resolve) => socket.once('message', () => resolve()));
-    const next = new Promise<{ version?: number }>((resolve) => socket.once('message', (data) => resolve(JSON.parse(data.toString()) as { version?: number })));
-    committed.push(event(2)); wakeup(null);
-    expect((await next).version).toBe(2);
+    const next = new Promise<{ version?: number; name?: string }>((resolve) => socket.once('message', (data) => resolve(JSON.parse(data.toString()) as { version?: number; name?: string })));
+    committed.push(named(2, 'Ana Ruiz')); wakeup(null);
+    expect(await next).toMatchObject({ version: 2, name: 'Ana Ruiz' });
   });
 });

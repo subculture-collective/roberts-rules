@@ -41,6 +41,13 @@ describe('MeetingProjectionClient', () => {
     expect(last()).toMatchObject({ status: 'live', state: { version: 2, phase: 'open' }, profile: { id: 'standard' }, info, clockOffset: 60_000 });
   });
 
+  it('learns the name of each person who arrives', async () => {
+    await client.start(); sockets[0]!.onopen?.();
+    const record = { participantId: 'p1', role: 'observer', checkedIn: true, active: false };
+    deliver(sockets[0]!, { type: 'event', event: { ...event(2, 'MeetingOpened'), type: 'ParticipantCheckedIn', payload: { record, deactivatedAlternateIds: [] } }, name: 'Ana Ruiz' });
+    expect(last()).toMatchObject({ state: { version: 2 }, info: { names: { 'chair-1': 'Rosa', p1: 'Ana Ruiz' } } });
+  });
+
   it('resumes from the last event it applied after a dropped connection', async () => {
     await client.start(); sockets[0]!.onopen?.();
     deliver(sockets[0]!, { type: 'event', event: event(2, 'MeetingOpened') });

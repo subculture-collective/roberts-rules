@@ -7,9 +7,10 @@ export function Button({ look = 'plain', className = '', ...props }: ButtonHTMLA
   return <button type="button" {...props} className={`${buttonLook} ${look === 'main' ? 'bg-ink text-surface' : 'border border-ink bg-surface-raised'} ${className}`}/>;
 }
 
-export function Panel({ title, children, tone = 'plain' }: { title: string; children: ReactNode; tone?: 'plain' | 'strong' }) {
+/** `anchor` is for links to this panel. */
+export function Panel({ title, children, tone = 'plain', anchor }: { title: string; children: ReactNode; tone?: 'plain' | 'strong'; anchor?: string }) {
   const id = useId();
-  return <section aria-labelledby={id} className={`rounded-lg p-4 sm:p-5 ${tone === 'strong' ? 'border-2 border-ink bg-surface-raised' : 'border border-line'}`}>
+  return <section id={anchor} aria-labelledby={id} className={`rounded-lg p-4 sm:p-5 ${tone === 'strong' ? 'border-2 border-ink bg-surface-raised' : 'border border-line'}`}>
     <h2 id={id} className="font-heading text-xl font-bold">{title}</h2>
     <div className="mt-3 space-y-3">{children}</div>
   </section>;

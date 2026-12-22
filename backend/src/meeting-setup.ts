@@ -18,7 +18,9 @@ export function defaultRules(quorum: number): RulesProfile {
   };
 }
 
-const personName = z.string().trim().min(1).max(100);
+/** A name as others will read it: one line, without the invisible characters that reorder or hide text. */
+export const personName = z.string().transform((name) => name.normalize('NFC').replace(/\s+/g, ' ').trim())
+  .pipe(z.string().min(1).max(100).regex(/^[^\p{Cc}\u202a-\u202e\u2066-\u2069]*$/u, 'has characters that cannot be shown'));
 const setupSchema = z.object({
   title: z.string().trim().min(1).max(200),
   chair: personName,

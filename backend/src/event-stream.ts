@@ -1,11 +1,11 @@
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
-import type { MeetingEvent } from '@subculture/roberts-rules-meeting-domain';
 import { WebSocket, WebSocketServer } from 'ws';
 import { logFailure } from './log.js';
+import type { NamedEvent } from './meeting-store.js';
 import type { PrincipalProvider } from './principal.js';
 
-export interface MeetingEventLoader { loadAfter(meetingId: string, version: number): Promise<MeetingEvent[]> }
+export interface MeetingEventLoader { loadAfter(meetingId: string, version: number): Promise<NamedEvent[]> }
 export interface MeetingWakeupSource { subscribe(callback: (meetingId: string | null) => void): () => void }
 interface ClientState { socket: WebSocket; request: IncomingMessage; meetingId: string; cursor: number; alive: boolean; flushing: boolean; dirty: boolean }
 
@@ -57,9 +57,9 @@ export class MeetingEventStream {
     try {
       while (client.dirty && client.socket.readyState === WebSocket.OPEN) {
         client.dirty = false;
-        for (const event of await this.loader.loadAfter(client.meetingId, client.cursor)) {
+        for (const { event, name } of await this.loader.loadAfter(client.meetingId, client.cursor)) {
           if (client.socket.bufferedAmount > 262_144) { client.socket.close(1013, 'backpressure'); return; }
-          client.socket.send(JSON.stringify({ type: 'event', meetingId: client.meetingId, version: event.aggregateVersion, event }));
+          client.socket.send(JSON.stringify({ type: 'event', meetingId: client.meetingId, version: event.aggregateVersion, event, ...(name === null ? {} : { name }) }));
           client.cursor = event.aggregateVersion;
         }
       }

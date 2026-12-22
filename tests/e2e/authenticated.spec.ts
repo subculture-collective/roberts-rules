@@ -20,8 +20,7 @@ test.afterEach(async()=>{await Promise.all(contexts.splice(0).map((context)=>con
 async function enter(browser: Browser, role: keyof DevFixture['enrollments']): Promise<Page> {
   const context = await browser.newContext(); contexts.push(context);
   const page = await context.newPage();
-  await page.goto(fixture.meetingUrl);
-  await page.getByLabel('Enrollment token').fill(fixture.enrollments[role]);
+  await page.goto(`${fixture.meetingUrl}#token=${fixture.enrollments[role]}`);
   await page.getByRole('button', { name: 'Enter meeting' }).click();
   await expect(phase(page, 'In session')).toBeVisible();
   return page;
@@ -30,6 +29,7 @@ const phase = (page: Page, name: 'Not started' | 'In session' | 'In recess') => 
 
 test('rejects an invalid enrollment, restores a valid session on reload, and keeps the token ephemeral', async ({ page }) => {
   await page.goto(fixture.meetingUrl);
+  await page.getByText('Other ways to get in').click();
   const enterWith = async (token: string) => { await page.getByLabel('Enrollment token').fill(token); await page.getByRole('button', { name: 'Enter meeting' }).click(); };
   await enterWith('invalid-enrollment-token-long-enough');
   await expect(page.getByText('Enrollment token is invalid or expired.')).toBeVisible();
@@ -42,9 +42,47 @@ test('rejects an invalid enrollment, restores a valid session on reload, and kee
   await expect(page.getByRole('button', { name: 'Recess' })).toBeVisible();
 });
 
-test('lets the chair in by a personal link, once, to a meeting an operator created', async ({ browser }) => {
+/** Runs the operator's command, and returns the personal links it prints. */
+async function createMeeting(): Promise<Record<'chair' | 'secretary', string>> {
   const { stdout } = await execute('pnpm', ['--silent', '--filter', '@subculture/roberts-rules-api', 'meeting:create', '--title', 'December general meeting', '--chair', 'Rosa', '--secretary', 'Eugene', '--quorum', '2'], { cwd: process.cwd(), env: { ...fixtureEnv, APP_ORIGIN: origin } });
-  const link = stdout.match(/^chair \(Rosa\): (\S+)$/m)![1]!;
+  const link = (role: string) => stdout.match(new RegExp(`^${role} \\(\\w+\\): (\\S+)$`, 'm'))![1]!;
+  return { chair: link('chair'), secretary: link('secretary') };
+}
+
+test('holds a meeting with people who join from its link', async ({ browser, browserName }) => {
+  test.skip(browserName === 'webkit' && process.env.CI === 'true', 'multi-context timing is exercised in Chromium and Firefox');
+  test.setTimeout(60_000);
+  const links = await createMeeting();
+  const meetingUrl = links.chair.split('#')[0]!;
+  const visit = async (url: string) => { const context = await browser.newContext(); contexts.push(context); const page = await context.newPage(); await page.goto(url); return page; };
+  const officer = async (url: string) => { const page = await visit(url); await page.getByRole('button', { name: 'Enter meeting' }).click(); return page; };
+  try {
+    const secretary = await officer(links.secretary);
+    const ana = await visit(meetingUrl);
+    await expect(ana.getByRole('heading', { name: 'December general meeting' })).toBeVisible();
+    await expect(ana.getByText('The meeting is not letting people in right now.')).toBeVisible();
+    await secretary.getByRole('button', { name: 'Let people ask to join' }).click();
+    await expect(secretary.getByLabel('Meeting link', { exact: true })).toHaveValue(meetingUrl);
+    const ask = async (page: Page, name: string) => { await page.reload(); await page.getByLabel('Your name').fill(name); await page.getByRole('button', { name: 'Ask to join' }).click(); };
+    await ask(ana, 'Ana Ruiz');
+    await expect(ana.getByText('You asked to join as Ana Ruiz.')).toBeVisible();
+    const ben = await visit(meetingUrl); await ask(ben, 'Ben');
+    await expect(secretary.getByText('2 people are waiting to join')).toBeVisible();
+    for (const name of ['Ana Ruiz', 'Ben']) await secretary.getByRole('button', { name: `Let in as a voting member: ${name}` }).click();
+    await expect(phase(ana, 'Not started')).toBeVisible();
+    // Someone who was already here learns the name of someone who comes later.
+    await expect(ana.getByRole('region', { name: 'People', exact: true }).getByText('2 voting members here')).toBeVisible();
+    const chair = await officer(links.chair);
+    await chair.getByRole('button', { name: 'Open the meeting' }).click();
+    await ana.getByRole('button', { name: 'Make a motion' }).click();
+    await ana.getByLabel('What should the meeting decide?').fill('Hold a picnic');
+    await ana.getByRole('form', { name: 'Make a motion' }).getByRole('button', { name: 'Make a motion' }).click();
+    await expect(ben.getByText(/Moved by Ana Ruiz/)).toBeVisible();
+  } finally { await cleanupFixture(meetingUrl.split('/').at(-1)!); }
+});
+
+test('lets the chair in by a personal link, once, to a meeting an operator created', async ({ browser }) => {
+  const { chair: link } = await createMeeting();
   const open = async () => { const context = await browser.newContext(); contexts.push(context); const page = await context.newPage(); await page.goto(link); await page.getByRole('button', { name: 'Enter meeting' }).click(); return page; };
   try {
     const chair = await open();
@@ -56,7 +94,7 @@ test('lets the chair in by a personal link, once, to a meeting an operator creat
     await chair.getByRole('button', { name: 'Enter meeting' }).click();
     await expect(phase(chair, 'Not started')).toBeVisible();
     const stranger = await open();
-    await expect(stranger.getByText('This link was already used, or it expired. Ask for a new one.')).toBeVisible();
+    await expect(stranger.getByText('This link was already used, or it expired. You can ask to join instead.')).toBeVisible();
   } finally { await cleanupFixture(link.match(/meetings\/([0-9a-f-]+)/)![1]!); }
 });
 
@@ -93,9 +131,9 @@ test('catches up after an offline interval and revokes the session on leaving', 
   await expect(phase(observer, 'In recess')).toBeVisible({ timeout: 15_000 });
   await observer.getByRole('button', { name: 'Leave' }).click();
   await observer.getByRole('button', { name: 'Leave the meeting' }).click();
-  await expect(observer.getByLabel('Enrollment token')).toBeVisible();
+  await expect(observer.getByText('You left the meeting.')).toBeVisible();
   await observer.reload();
-  await expect(observer.getByLabel('Enrollment token')).toBeVisible();
+  await expect(observer.getByText('The meeting is not letting people in right now.')).toBeVisible();
 });
 
 test('shows the live floor on a phone without browser errors or horizontal overflow', async ({ browser }) => {

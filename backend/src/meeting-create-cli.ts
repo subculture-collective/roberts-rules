@@ -32,10 +32,11 @@ export async function main(args: string[], env: NodeJS.ProcessEnv = process.env,
 }
 
 function report({ meetingUrl, officers, linksExpireAt }: NewMeeting): string {
-  return `Meeting page: ${meetingUrl}
-
-Send each of these links to that person only. Each works once, until ${linksExpireAt}.
+  return `Send each of these links to that person only. Each works once, until ${linksExpireAt}.
 ${officers.map(({ role, name, url }) => `${role} (${name}): ${url}`).join('\n')}
+
+This link is for everyone else: ${meetingUrl}
+People can ask to join there after the chair or the secretary turns that on.
 `;
 }
 

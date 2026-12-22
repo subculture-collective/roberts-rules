@@ -1,5 +1,5 @@
-import type { AttendanceRecord, MeetingRole } from '@subculture/roberts-rules-meeting-domain';
-import { Button, FormAction, Panel } from '../ui';
+import type { AttendanceRecord } from '@subculture/roberts-rules-meeting-domain';
+import { Button, Panel } from '../ui';
 import { useFloor } from './context';
 import { roleLabels } from './labels';
 
@@ -7,7 +7,6 @@ export function People() {
   const { state, me, may, send, disabled, name } = useFloor();
   const records = Object.values(state.attendance);
   const canManage = may({ type: 'CheckInParticipant', participantId: 'new', participantRole: 'observer' });
-  const delegates = records.filter((record) => record.role === 'delegate');
   const status = (record: AttendanceRecord) => !record.checkedIn ? 'left'
     : record.role === 'alternate' ? `${record.active ? 'voting for' : 'alternate for'} ${name(record.alternateFor!, 'you')}` : '';
   return <Panel title="People">
@@ -29,10 +28,5 @@ export function People() {
     </details>
     {!state.attendance[me.actorId] && canManage && <div className="space-y-1"><Button disabled={disabled} onClick={() => void send({ type: 'CheckInParticipant', participantId: me.actorId, participantRole: 'delegate' })}>Count me as a voting member</Button>
       <p className="text-sm text-ink-muted">You will count toward quorum and can vote{me.role === 'chair' ? '. The chair does not make motions or speak in debate' : ', make motions and speak'}.</p></div>}
-    {canManage && <FormAction label="Check in someone else" submitLabel="Check in" disabled={disabled} fields={[
-      { kind: 'text', name: 'participantId', label: 'Participant ID', hint: 'The ID their enrollment was issued for.' },
-      { kind: 'choice', name: 'role', label: 'Role', options: Object.entries(roleLabels).map(([value, label]) => ({ value, label })), value: 'delegate' },
-      { kind: 'choice', name: 'alternateFor', label: 'If an alternate, for whom?', options: [{ value: '', label: 'Not an alternate' }, ...delegates.map(({ participantId }) => ({ value: participantId, label: name(participantId) }))] },
-    ]} onSubmit={({ participantId, role, alternateFor }) => send({ type: 'CheckInParticipant', participantId, participantRole: role as MeetingRole, ...(role === 'alternate' && alternateFor ? { alternateFor } : {}) })}/>}
   </Panel>;
 }

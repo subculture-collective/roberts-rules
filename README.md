@@ -32,9 +32,12 @@ profiles. It does not bundle or reproduce prose from *Robert's Rules of Order*.
   event stream and reloads the full snapshot after a gap.
 - **Meeting setup.** An operator creates a meeting with one command and sends
   the chair and the secretary a personal link each (ADR 0013).
-- **Sessions.** A personal link or an enrollment token works once and creates a
-  revocable, meeting-scoped session. The session lasts while the meeting page is
-  in use: it ends after 30 idle minutes and always within 12 hours.
+- **Joining.** Everyone else opens the meeting link or its QR code, gives a name
+  and asks to join. The chair or the secretary lets each person in, gives back a
+  place someone lost, or removes someone (ADR 0014).
+- **Sessions.** Being let in, a personal link or an enrollment token starts a
+  revocable, meeting-scoped session. It lasts while the meeting page is in use:
+  it ends after 30 idle minutes and always within 12 hours.
 - **Sign in with a DSA handle.** While redeeming a token, a participant can link
   their DSA Foundation identity to that seat. Later they can sign in with the
   handle instead of asking for a new token, and get the same session cookie.
@@ -65,9 +68,9 @@ make dev-fixture
 ```
 
 It prints a meeting URL and single-use enrollment tokens for chair, secretary,
-delegate and observer. Open the URL and paste one token into the form. Tokens
-expire after 15 minutes. Treat them as credentials: keep them out of URLs,
-screenshots and committed files.
+delegate and observer. Open `<meeting URL>#token=<token>`, or open the URL and
+paste a token under **Other ways to get in**. Tokens expire after 15 minutes.
+Treat them as credentials: keep them out of screenshots and committed files.
 
 `make dev-db`, `make dev-api` and `make dev-web` start the parts separately.
 The development database uses host port `55433`; change it with
@@ -87,10 +90,23 @@ pnpm test:e2e
 make dev-meeting ARGS='--title "December general meeting" --chair "Rosa" --secretary "Eugene" --quorum 15'
 ```
 
-It prints the meeting page and one personal link each for the chair and the
-secretary. Send each link to that person only, in a private message: it is a
-credential, it works once, and it expires after 24 hours (`--link-hours` accepts
-1 to 168). On the packaged stack, use `make pilot-meeting` with the same `ARGS`.
+It prints one personal link each for the chair and the secretary, and the meeting
+link for everyone else. Send each personal link to that person only, in a private
+message: it is a credential, it works once, and it expires after 24 hours
+(`--link-hours` accepts 1 to 168). On the packaged stack, use
+`make pilot-meeting` with the same `ARGS`.
+
+At the meeting:
+
+1. The secretary opens their personal link and presses **Let people ask to
+   join**, then shares the meeting link or shows its QR code.
+2. Members open it, give their name and wait. The secretary lets each one in. A
+   voting member counts toward quorum from then on.
+3. Someone whose phone died asks again under the same name, and the secretary
+   presses **Let back in**.
+
+If the chair and the secretary both lose access, issue a token for `chair-1` or
+`secretary-1` as described under [Operator commands](#operator-commands).
 
 `--quorum` uses the default rules: a majority decides, the chair can ask for two
 thirds, a tie fails, and debate runs 10 minutes with 2 minutes for each speaker.

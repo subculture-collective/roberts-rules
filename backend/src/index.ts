@@ -3,6 +3,7 @@ import { migrate } from './db.js';
 import { PostgresMeetingEventSource } from './event-source.js';
 import { MeetingEventStream } from './event-stream.js';
 import { identityFromEnv } from './identity.js';
+import { MeetingJoining } from './joining.js';
 import { logFailure } from './log.js';
 import { MeetingService } from './meeting-service.js';
 import { isWritablePrimary } from './readiness.js';
@@ -24,6 +25,7 @@ const app = createApp({
   application: service,
   principals,
   sessions: principals,
+  joining: new MeetingJoining(pool, service),
   allowedOrigin,
   foundationBaseUrl: identity?.foundationBaseUrl,
   secureCookies: config.COOKIE_SECURE ?? process.env.NODE_ENV === 'production',

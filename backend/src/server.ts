@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { z } from 'zod';
-import type { MeetingApplication, SessionProvider } from './http.js';
+import type { Joining, MeetingApplication, SessionProvider } from './http.js';
 import { createHttpHandler } from './http.js';
 import { denyAllPrincipals, type PrincipalProvider } from './principal.js';
 
@@ -18,8 +18,8 @@ export function getConfig(env: NodeJS.ProcessEnv = process.env) {
   return envSchema.parse(env);
 }
 
-export function createApp(dependencies: { application?: MeetingApplication; principals?: PrincipalProvider; sessions?: SessionProvider; allowedOrigin?:string; secureCookies?:boolean; foundationBaseUrl?: string; readiness?: () => Promise<boolean> } = {}) {
-  const api = dependencies.application ? createHttpHandler(dependencies.application, dependencies.principals ?? denyAllPrincipals,dependencies.sessions,dependencies.allowedOrigin,dependencies.secureCookies,dependencies.foundationBaseUrl) : undefined;
+export function createApp(dependencies: { application?: MeetingApplication; principals?: PrincipalProvider; sessions?: SessionProvider; allowedOrigin?:string; secureCookies?:boolean; foundationBaseUrl?: string; joining?: Joining; readiness?: () => Promise<boolean> } = {}) {
+  const api = dependencies.application ? createHttpHandler(dependencies.application, dependencies.principals ?? denyAllPrincipals,dependencies.sessions,dependencies.allowedOrigin,dependencies.secureCookies,dependencies.foundationBaseUrl,dependencies.joining) : undefined;
   return createServer((req, res) => {
     if (req.url === '/health') {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
