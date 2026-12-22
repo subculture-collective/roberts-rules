@@ -5,6 +5,7 @@ import type { OrganizationInfo } from './organization.js';
 export interface StoredMeeting { id: string; profile: RulesProfile; aggregateVersion: number }
 /** What people see on the page about a meeting. The journal holds none of it (ADR 0013). */
 export interface MeetingInfo { title: string | null; organizationName: string | null; names: Readonly<Record<string, string>> }
+export interface NamedEvent { event: MeetingEvent; name: string | null }
 export interface StoredCommandDecision { requestHash: string; decision: Decision }
 
 export class PostgresMeetingStore {
@@ -50,6 +51,16 @@ export class PostgresMeetingStore {
       'SELECT event FROM meeting_events WHERE meeting_id = $1 AND aggregate_version > $2 ORDER BY aggregate_version', [id, version],
     );
     return result.rows.map((row) => row.event);
+  }
+
+  /** The same events with the name of each person who checks in, for browsers that do not know it yet. */
+  async loadNamedEventsAfter(id: string, version: number): Promise<NamedEvent[]> {
+    const result = await this.client.query<NamedEvent>(
+      `SELECT event, name FROM meeting_events AS entry
+       LEFT JOIN meeting_names AS person ON person.meeting_id = entry.meeting_id AND event->>'type' = 'ParticipantCheckedIn' AND person.participant_id = event#>>'{payload,record,participantId}'
+       WHERE entry.meeting_id = $1 AND aggregate_version > $2 ORDER BY aggregate_version`, [id, version],
+    );
+    return result.rows;
   }
 
   async findDecision(id: string, commandId: string): Promise<StoredCommandDecision | null> {

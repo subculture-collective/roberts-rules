@@ -17,6 +17,7 @@ Use ADRs for decisions that affect structure, dependencies, operations, security
 - [ADR 0011: Conflicts Follow the Floor, and the Server Keeps Time](0011-conflicts-follow-the-floor.md)
 - [ADR 0012: A Seat Decides Who Votes](0012-a-seat-decides-who-votes.md)
 - [ADR 0013: An Operator Sets Up a Meeting and Hands Out Two Links](0013-an-operator-sets-up-a-meeting.md)
+- [ADR 0014: People Ask to Join and an Officer Lets Them In](0014-people-ask-to-join.md)
 
 Suggested format:
 

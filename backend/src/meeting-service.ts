@@ -2,15 +2,17 @@ import { createHash } from 'node:crypto';
 import { canonicalStringify, createInitialState, decide, reduce, type Decision, type MeetingCommand, type MeetingEvent, type MeetingRole, type MeetingState, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
 import type { Pool, PoolClient } from 'pg';
 import { withTransaction } from './db.js';
-import { PostgresMeetingStore, type MeetingInfo, type StoredMeeting } from './meeting-store.js';
+import { PostgresMeetingStore, type MeetingInfo, type NamedEvent, type StoredMeeting } from './meeting-store.js';
+import { PostgresSessionStore } from './session-store.js';
 
-export interface MeetingPrincipal { actorId: string; role: MeetingRole }
+/** `session` is the hash of the token the person signed in with. With it, `lock` can tell that they were removed since. */
+export interface MeetingPrincipal { actorId: string; role: MeetingRole; session?: string }
 export interface SubmitCommandInput { meetingId: string; commandId: string; expectedVersion: number; command: MeetingCommand }
 /** What a participant's browser starts from. It follows the event stream from `state.version`. */
 export interface MeetingSnapshot { state: MeetingState; profile: RulesProfile; info: MeetingInfo }
 
 export class MeetingServiceError extends Error {
-  constructor(readonly code: 'MEETING_NOT_FOUND' | 'COMMAND_ID_CONFLICT') { super(code); }
+  constructor(readonly code: 'MEETING_NOT_FOUND' | 'COMMAND_ID_CONFLICT' | 'SESSION_ENDED') { super(code); }
 }
 
 /** A meeting's state after its last known event. */
@@ -25,12 +27,23 @@ export class MeetingService {
     return withTransaction(this.pool, (client) => this.submitWithin(client, principal, input));
   }
 
+  /**
+   * Holds the meeting until the transaction ends, then checks that this person may still act: someone may have
+   * removed them while they waited. Take this lock before any other, so that two transactions never wait for each other.
+   */
+  async lock(client: PoolClient, { session }: MeetingPrincipal, meetingId: string): Promise<StoredMeeting> {
+    const meeting = await new PostgresMeetingStore(client).lockMeeting(meetingId);
+    if (!meeting) throw new MeetingServiceError('MEETING_NOT_FOUND');
+    if (session !== undefined && await new PostgresSessionStore(client).isRevoked(session)) throw new MeetingServiceError('SESSION_ENDED');
+    return meeting;
+  }
+
   /** Decides a command inside the caller's transaction, for changes that must happen together with it. */
   async submitWithin(client: PoolClient, principal: MeetingPrincipal, input: SubmitCommandInput): Promise<Decision> {
     const store = new PostgresMeetingStore(client);
-    const meeting = await store.lockMeeting(input.meetingId);
-    if (!meeting) throw new MeetingServiceError('MEETING_NOT_FOUND');
-    const hash = createHash('sha256').update(canonicalStringify({ principal, input })).digest('hex');
+    const meeting = await this.lock(client, principal, input.meetingId);
+    const { actorId, role } = principal;
+    const hash = createHash('sha256').update(canonicalStringify({ principal: { actorId, role }, input })).digest('hex');
     const stored = await store.findDecision(input.meetingId, input.commandId);
     if (stored) {
       if (stored.requestHash !== hash) throw new MeetingServiceError('COMMAND_ID_CONFLICT');
@@ -38,19 +51,20 @@ export class MeetingService {
     }
     const { state, last } = await this.project(store, meeting);
     const decision = decide(meeting.profile, state, { id: input.commandId, expectedVersion: input.expectedVersion,
-      actorId: principal.actorId, role: principal.role, occurredAt: this.stamp(last), command: input.command });
+      actorId, role, occurredAt: this.stamp(last), command: input.command });
     if (decision.accepted) await store.appendEvents(input.meetingId, meeting.aggregateVersion, decision.events);
     await store.storeDecision(input.meetingId, input.commandId, hash, decision);
     return decision;
   }
 
   /** The journal after a version the caller already applied, in order. */
-  async loadAfter(id: string, version: number): Promise<MeetingEvent[]> {
-    return new PostgresMeetingStore(this.pool).loadEventsAfter(id, version);
+  async loadAfter(id: string, version: number): Promise<NamedEvent[]> {
+    return new PostgresMeetingStore(this.pool).loadNamedEventsAfter(id, version);
   }
 
-  async snapshot(id: string): Promise<MeetingSnapshot> {
-    const store = new PostgresMeetingStore(this.pool);
+  /** Pass a client to read inside a transaction. */
+  async snapshot(id: string, client: Pool | PoolClient = this.pool): Promise<MeetingSnapshot> {
+    const store = new PostgresMeetingStore(client);
     const meeting = await store.findMeeting(id);
     if (!meeting) throw new MeetingServiceError('MEETING_NOT_FOUND');
     const { state } = await this.project(store, meeting);

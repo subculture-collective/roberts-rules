@@ -53,8 +53,7 @@ async function enter(browser:Browser,role:keyof Fixture['enrollments'],errors:st
   const page=await context.newPage();
   page.on('console',(message)=>{if(message.type()==='error')errors.push(message.text());});
   page.on('pageerror',(error)=>errors.push(error.message));
-  await page.goto(fixture.meetingUrl);
-  await page.getByLabel('Enrollment token').fill(fixture.enrollments[role]);
+  await page.goto(`${fixture.meetingUrl}#token=${fixture.enrollments[role]}`);
   await page.getByRole('button',{name:'Enter meeting'}).click();
   await expect(page.getByText(/^In session\./)).toBeVisible();
   return page;

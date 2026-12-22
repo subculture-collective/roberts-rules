@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createInitialState, type MeetingRole } from '@subculture/roberts-rules-meeting-domain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MeetingActionError } from './meeting-actions';
+import { MeetingActionError, type JoinRequests, type JoinView } from './meeting-actions';
 import type { Projection } from './meeting-client';
 import { MeetingPage, meetingIdFromPath, type MeetingIdentity, type MeetingPageClients } from './MeetingPage';
 
@@ -12,6 +12,7 @@ const state = { ...createInitialState(profile), phase: 'open' as const, version:
 const info = { title: null, organizationName: null, names: {} };
 afterEach(cleanup);
 
+const door: JoinView = { admitted: false, doors: 'open', request: 'none', name: null, title: 'December general meeting', organizationName: null };
 const unauthenticated = async () => { throw new MeetingActionError('AUTHENTICATION_REQUIRED'); };
 const proof = { code: 'c'.repeat(43), verifier: 'v'.repeat(43) };
 function clients(current: () => Promise<{meetingId:string;actorId:string;role:MeetingRole}>, identityEnabled = false) {
@@ -23,6 +24,9 @@ function clients(current: () => Promise<{meetingId:string;actorId:string;role:Me
       signIn: vi.fn(async () => ({ meetingId, actorId: 'delegate-1', role: 'delegate' as MeetingRole })),
       identityConfig: vi.fn(async () => identityEnabled ? { enabled: true as const, foundationBaseUrl: 'https://foundation.example.org' } : { enabled: false as const }),
       revoke: vi.fn(async () => undefined),
+      join: vi.fn(async () => door), askToJoin: vi.fn(async () => undefined),
+      joinRequests: vi.fn(async (): Promise<JoinRequests> => ({ open: true, waiting: [] })), setDoors: vi.fn(async () => undefined), refuse: vi.fn(async () => undefined), refuseAll: vi.fn(async () => undefined),
+      admit: vi.fn<MeetingPageClients['action']['admit']>(async () => ({ accepted: true, events: [] })), addPerson: vi.fn(async () => ({ accepted: true as const, events: [] })), removePerson: vi.fn(async () => ({ accepted: true as const, events: [] })),
       submit: vi.fn<MeetingPageClients['action']['submit']>(async () => ({ accepted: true, events: [] })),
     },
     projection: {
@@ -73,8 +77,8 @@ describe('MeetingPage', () => {
     await open(async () => ({ meetingId, actorId: 'chair-1', role: 'chair' }));
     await screen.findByText(/In session/);
     await open(unauthenticated);
-    expect(screen.getByText('This link was already used, or it expired. Ask for a new one.')).toBeTruthy();
-    expect(screen.getByLabelText('Enrollment token')).toBeTruthy();
+    expect(screen.getByText('This link was already used, or it expired. You can ask to join instead.')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Ask to join' })).toBeTruthy();
   });
 
   it('redeems a pasted token, clears it, and logs out', async () => {
@@ -86,6 +90,78 @@ describe('MeetingPage', () => {
     await act(async()=>screen.getByRole('button',{name:'Leave'}).click());await act(async()=>screen.getByRole('button',{name:'Leave the meeting'}).click());
     await waitFor(()=>expect(screen.getByLabelText('Enrollment token')).toBeTruthy());
     expect(value.action.revoke).toHaveBeenCalledOnce();expect(value.projection.stop).toHaveBeenCalled();
+  });
+
+  it('asks to join by name, waits, and enters once someone lets the person in', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let admitted = false;
+      const value = clients(async () => { if (!admitted) return unauthenticated(); return { meetingId, actorId: 'ana', role: 'delegate' }; });
+      render(<MeetingPage meetingId={meetingId} clients={value}/>);
+      await screen.findByRole('heading', { name: 'December general meeting' });
+      fireEvent.change(screen.getByLabelText('Your name'), { target: { value: ' Ana Ruiz ' } });
+      value.action.join.mockResolvedValue({ ...door, request: 'waiting', name: 'Ana Ruiz' });
+      await act(async () => screen.getByRole('button', { name: 'Ask to join' }).click());
+      expect(value.action.askToJoin).toHaveBeenCalledWith('Ana Ruiz');
+      expect((await screen.findByText(/You asked to join as/)).textContent).toBe('You asked to join as Ana Ruiz.');
+      admitted = true;
+      value.action.join.mockResolvedValue({ ...door, admitted: true });
+      await act(async () => vi.advanceTimersByTimeAsync(3_000));
+      await screen.findByText(/In session/);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('lets someone who waits change their name or keep it, and keeps their place when the door closes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const value = clients(unauthenticated);
+      value.action.join.mockResolvedValue({ ...door, request: 'waiting', name: 'Ana' });
+      render(<MeetingPage meetingId={meetingId} clients={value}/>);
+      const press = async (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+      await screen.findByText(/You asked to join as/);
+      await press('Change my name'); await press('Cancel');
+      expect(document.activeElement?.textContent).toBe('Change my name'); expect(value.action.askToJoin).not.toHaveBeenCalled();
+      await press('Change my name'); fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Ana Ruiz' } });
+      value.action.join.mockResolvedValue({ ...door, request: 'waiting', name: 'Ana Ruiz' });
+      await press('Ask with this name');
+      expect(value.action.askToJoin).toHaveBeenCalledWith('Ana Ruiz');
+      await press('Change my name'); value.action.join.mockResolvedValue({ ...door, doors: 'closed', request: 'waiting', name: 'Ana Ruiz' });
+      await act(async () => vi.advanceTimersByTimeAsync(3_000));
+      expect(screen.getByText(/You asked to join as/).textContent).toBe('You asked to join as Ana Ruiz.');
+      expect(screen.queryByLabelText('Your name')).toBeNull(); expect(screen.queryByText(/not letting people in/)).toBeNull();
+      // Every change is announced from the same region.
+      const region = screen.getByText(/You asked to join as/).closest('[role=status]');
+      value.action.join.mockResolvedValue({ ...door, request: 'refused', name: 'Ana Ruiz' });
+      await act(async () => vi.advanceTimersByTimeAsync(3_000));
+      expect(screen.getByText(/You were not let in/).closest('[role=status]')).toBe(region);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('says why someone cannot ask to join', async () => {
+    const show = async (view: Partial<JoinView>) => { cleanup(); const value = clients(unauthenticated); value.action.join.mockResolvedValue({ ...door, ...view }); render(<MeetingPage meetingId={meetingId} clients={value}/>); await screen.findByRole('heading', { name: 'December general meeting' }); return value; };
+    await show({ doors: 'closed' }); expect(screen.getByText(/not letting people in right now/)).toBeTruthy(); expect(screen.queryByLabelText('Your name')).toBeNull();
+    await show({ doors: 'over' }); expect(screen.getByText('This meeting has ended.')).toBeTruthy();
+    const refused = await show({ request: 'refused', name: 'Ana' }); expect(screen.getByText(/You were not let in/)).toBeTruthy();
+    refused.action.askToJoin.mockRejectedValueOnce(new MeetingActionError('JOINING_FULL'));
+    expect((screen.getByLabelText('Your name') as HTMLInputElement).value).toBe('Ana');
+    await act(async () => screen.getByRole('button', { name: 'Ask to join' }).click());
+    expect(screen.getByText('Too many people are waiting. Try again in a few minutes.')).toBeTruthy();
+    cleanup();
+    const nowhere = clients(unauthenticated); nowhere.action.join.mockRejectedValue(new MeetingActionError('MEETING_NOT_FOUND'));
+    render(<MeetingPage meetingId={meetingId} clients={nowhere}/>);
+    await screen.findByText('There is no meeting at this link');
+  });
+
+  it('shows an officer who is waiting, and explains a name that is taken', async () => {
+    const value = clients(async () => ({ meetingId, actorId: 'chair-1', role: 'chair' }));
+    value.action.joinRequests.mockResolvedValue({ open: true, waiting: [{ id: 'r1', name: 'Ana', askedAt: '2026-12-22T19:00:00.000Z' }] });
+    value.action.admit.mockRejectedValueOnce(new MeetingActionError('NAME_TAKEN'));
+    render(<MeetingPage meetingId={meetingId} clients={value}/>);
+    const admit = await screen.findByRole('button', { name: 'Let in as a voting member: Ana' });
+    await act(async () => admit.click());
+    expect(value.action.admit).toHaveBeenCalledWith('r1', { name: 'Ana', seat: 'delegate' });
+    expect(screen.getByText(/already has that name/)).toBeTruthy();
+    expect((screen.getByLabelText('Meeting link') as HTMLInputElement).value).toBe(`http://localhost:3000/meetings/${meetingId}`);
   });
 
   it('hides DSA sign-in when the server has it off', async () => {
@@ -127,7 +203,7 @@ describe('MeetingPage', () => {
     const refused = clients(unauthenticated, true);
     refused.action.signIn = vi.fn(async () => { throw new MeetingActionError('IDENTITY_INVALID'); });
     render(<MeetingPage meetingId={meetingId} clients={refused} identity={{ returned: { kind: 'proof', proof }, start: vi.fn() }}/>);
-    await screen.findByText('That DSA handle cannot enter this meeting. Enter your enrollment token to link it to your seat.');
+    await screen.findByText('That DSA handle cannot enter this meeting. Enter with your token to link it to your seat.');
     expect(screen.getByLabelText('Enrollment token')).toBeTruthy();
   });
 
@@ -136,7 +212,7 @@ describe('MeetingPage', () => {
     render(<MeetingPage meetingId={meetingId} clients={value}/>);
     await screen.findByText(/In session/);
     value.end();
-    await screen.findByText('Your access to this meeting ended. Sign in again to come back.');
+    await screen.findByText('Your access to this meeting ended. Ask to join again to come back.');
     expect(screen.getByLabelText('Enrollment token')).toBeTruthy(); expect(value.projection.stop).toHaveBeenCalled();
   });
 

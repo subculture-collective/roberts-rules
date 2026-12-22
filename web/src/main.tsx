@@ -18,7 +18,7 @@ const identity: MeetingIdentity = {
 
 const linkToken = takeLinkToken(window);
 // Opening a personal link in a tab that already shows the meeting changes only the address, so load the page again.
-window.addEventListener('hashchange', () => window.location.reload());
+window.addEventListener('hashchange', () => { if (window.location.hash.startsWith('#token=')) window.location.reload(); });
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

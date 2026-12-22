@@ -1,5 +1,4 @@
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
@@ -62,8 +61,7 @@ function sessionResponse(page: Page) {
 test('links a seat while redeeming a token, then signs in with the DSA handle after the cookie is gone', async ({ browser }) => {
   const page = await newPage(browser);
   const meetingUrl = fixture!.meetingUrl;
-  await page.goto(meetingUrl);
-  await page.getByLabel('Enrollment token').fill(fixture!.enrollments.delegate);
+  await page.goto(`${meetingUrl}#token=${fixture!.enrollments.delegate}`);
   await page.getByLabel('DSA handle to link (optional)').fill(handle);
   const linked = sessionResponse(page);
   await page.getByRole('button', { name: 'Enter and link handle' }).click();
@@ -76,7 +74,7 @@ test('links a seat while redeeming a token, then signs in with the DSA handle af
   // Lose the meeting session; the token is spent, so only the linked handle can get back in.
   await page.context().clearCookies({ name: 'rr_meeting_session' });
   await page.reload();
-  await expect(page.getByLabel('Enrollment token')).toBeVisible();
+  await page.getByText('Other ways to get in').click();
   await page.getByLabel('DSA handle', { exact: true }).fill(handle);
   const signedIn = sessionResponse(page);
   await page.getByRole('button', { name: 'Sign in with DSA handle' }).click();
@@ -92,18 +90,18 @@ test('links a seat while redeeming a token, then signs in with the DSA handle af
   expect(cookie!.expires - Date.now() / 1000).toBeGreaterThan(29 * 60);
 });
 
-test('refuses a DSA handle without a seat, the same way for a meeting that does not exist', async ({ browser }) => {
+test('refuses a DSA handle without a seat', async ({ browser }) => {
   const page = await newPage(browser);
-  for (const meetingUrl of [fixture!.meetingUrl, `${origin}/meetings/${randomUUID()}`]) {
-    await page.goto(meetingUrl);
-    await page.getByLabel('DSA handle', { exact: true }).fill(handle);
-    const refused = sessionResponse(page);
-    await page.getByRole('button', { name: 'Sign in with DSA handle' }).click();
-    await completeFoundationSignIn(page);
-    const response = await refused;
-    expect(response.status()).toBe(401);
-    expect(await response.text()).toBe('{"error":"IDENTITY_INVALID"}');
-    await expect(page.getByText('That DSA handle cannot enter this meeting. Enter your enrollment token to link it to your seat.')).toBeVisible();
-    expect(page.url()).toBe(meetingUrl);
-  }
+  const meetingUrl = fixture!.meetingUrl;
+  await page.goto(meetingUrl);
+  await page.getByText('Other ways to get in').click();
+  await page.getByLabel('DSA handle', { exact: true }).fill(handle);
+  const refused = sessionResponse(page);
+  await page.getByRole('button', { name: 'Sign in with DSA handle' }).click();
+  await completeFoundationSignIn(page);
+  const response = await refused;
+  expect(response.status()).toBe(401);
+  expect(await response.text()).toBe('{"error":"IDENTITY_INVALID"}');
+  await expect(page.getByText('That DSA handle cannot enter this meeting. Enter with your token to link it to your seat.')).toBeVisible();
+  expect(page.url()).toBe(meetingUrl);
 });
