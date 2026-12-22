@@ -6,19 +6,20 @@
 
 **Architecture:** A pure TypeScript meeting aggregate accepts versioned commands and emits an append-only event journal. The API, PWA, and AT Protocol publication layer consume that aggregate; they do not encode procedure themselves. Public organization identity and approved outcomes may be published, while rosters, attendance, deliberation, credentials, and ballots stay private by default.
 
-**Tech Stack:** pnpm workspaces, TypeScript, Node.js, Vitest, fast-check, Vite React, PostgreSQL, Docker Compose, and Gitea Actions.
+**Tech Stack:** pnpm workspaces, TypeScript, Node.js, Vitest, fast-check, Vite React, PostgreSQL, Docker Compose, and GitHub Actions.
 
 ---
 
 ## Current State
 
-- [x] The repository exists at `/Users/onnwee/Projects/subcult/roberts-rules` and active work is integrated on `main`.
+- [x] The source is `subculture-collective/roberts-rules` on GitHub, and work is integrated on `main` through pull requests.
 - [x] The generated baseline has Node/TypeScript, Vite React, PostgreSQL, Docker Compose, Open Pilot templates, and `make verify`.
 - [x] The generated template identity has been replaced in code, package metadata, Compose configuration, and project documentation.
 - [x] The meeting-domain simulator implements all planned commands, strict replay, canonical output, JSONL fixtures, non-secret voting strategies, and property-based invariants.
 - [x] The live command API, resumable event stream, meeting-scoped sessions, role-aware PWA controls, and approved AT Protocol publication boundary are implemented.
 - [x] The browser entry point redeems or restores meeting-scoped sessions and connects the role-aware live floor to the authoritative journal.
 - [x] A disposable staging deployment runs on the NUC behind Almaz and Cloudflare, with edge-only origin access, scoped backups, tested restart recovery, and public multi-browser validation.
+- [x] A chapter can set up a meeting, let people join from one link, run it and draft its minutes (Milestone 8).
 - [ ] No cryptographically secure secret-ballot system or reviewed 1,500-client LAN appliance exists yet.
 
 `docs/PLAN.md` is the canonical roadmap. `README.md` must link here once the project identity is adapted. Do not create a duplicate root-level plan.
@@ -206,6 +207,23 @@ The implementation and evidence are in [the Milestone 7 NUC staging plan](plans/
 - [ ] Add an authenticated Uptime Kuma monitor for the public readiness endpoint; this requires an operator session and must not be implemented through direct live-database edits.
 - [ ] Repeat the 1,500-client, replication, fencing, and failure drills on reviewed final hardware before making any production capacity or availability claim.
 
+## Milestone 8: Chapter Pilot
+
+**Outcome:** A chapter can hold a practice meeting from start to minutes with one command from an operator and no help from a developer.
+
+The findings and decisions are in [the 2026-12-21 architecture review](reviews/2026-12-21-architecture-review.md). GitHub issues track what is left.
+
+- [x] Keep the API, event streams and sessions up through a whole meeting (ADR 0010).
+- [x] Accept ballots that arrive together, and keep time on the server (ADR 0011).
+- [x] Offer each person only what the rules allow them now.
+- [x] Let a seat decide who votes, whatever office the person holds (ADR 0012).
+- [x] Create a meeting with one operator command (ADR 0013).
+- [x] Let people ask to join from the meeting link, with an officer at the door (ADR 0014).
+- [x] Draft the minutes from the journal.
+- [ ] Rehearse a whole meeting on real phones ([#16](https://github.com/subculture-collective/roberts-rules/issues/16)).
+- [ ] Stop sending each person's ballot to everyone else ([#17](https://github.com/subculture-collective/roberts-rules/issues/17)).
+- [ ] Hold a practice meeting with a chapter.
+
 ## Architecture Decision Records
 
 - [x] Add `docs/adr/0001-public-atproto-private-meeting-authority.md` with status `Accepted`. Record that public organization identity, rule profiles, manifests, and approved aggregate outcomes may use AT Protocol; rosters, participation, credentials, deliberation, and ballots remain private.
@@ -217,5 +235,5 @@ The implementation and evidence are in [the Milestone 7 NUC staging plan](plans/
 - [x] Make each implementation slice a separate branch and focused pull request. Do not mix a later milestone into an earlier one.
 - [x] Preserve Open Pilot issue and PR templates on every branch.
 - [x] Run `make verify` locally before each pull-request handoff and report the exact result.
-- [x] Wait for Gitea Actions before merging. If the runner is unavailable, leave the verified PR open and report the operational blocker; do not bypass CI.
+- [x] Wait for GitHub Actions before merging. If the runner is unavailable, leave the verified PR open and report the operational blocker; do not bypass CI.
 - [x] After merge, confirm the remote default branch, repository metadata, public visibility, labels, active verification workflow, and non-force-push protection on `main`.

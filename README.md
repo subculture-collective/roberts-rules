@@ -213,13 +213,14 @@ data.
 - `packages/meeting-domain`: the meeting simulator (commands, events, replay)
 - `packages/meeting-publication`, `packages/atproto-publication`: public record
   schemas and the publication boundary
-- `backend/`: private API, event stream, sessions and operator commands
+- `backend/`: private API, event stream, sessions, operator commands and
+  database migrations
 - `web/`: React live-floor app (Vite)
 - `lexicons/`: AT Protocol lexicons
-- `migrations/`: database migrations
 - `tests/`: Playwright browser tests and backup script tests
 - `deploy/`, `scripts/`: packaging, Compose and backup scripts
-- `docs/`: design records, plans and security notes
+- `docs/`: design records, plans, reviews and security notes
+- `CONTEXT.md`: what the project's words mean
 
 ## Contributing
 

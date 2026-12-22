@@ -12,7 +12,7 @@ This directory is the current project knowledge base.
 - `research/` — exploratory notes, comparisons, and findings
 - `runbooks/` — repeatable operational procedures
 - `security/` — threat models, ceremonies, recovery rules, and independent-review gates
-- `reviews/` — repository and roadmap completion audits
+- `reviews/` — architecture reviews, and repository and roadmap completion audits
 - `labels.md` — Open Pilot label lifecycle
 - `open-pilot.md` — how to prepare issues for Open Pilot
 
