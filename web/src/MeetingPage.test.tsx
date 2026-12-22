@@ -98,7 +98,7 @@ describe('MeetingPage', () => {
       let admitted = false;
       const value = clients(async () => { if (!admitted) return unauthenticated(); return { meetingId, actorId: 'ana', role: 'delegate' }; });
       render(<MeetingPage meetingId={meetingId} clients={value}/>);
-      expect((await screen.findByRole('heading', { level: 1 })).textContent).toBe('December general meeting');
+      await screen.findByRole('heading', { name: 'December general meeting' });
       fireEvent.change(screen.getByLabelText('Your name'), { target: { value: ' Ana Ruiz ' } });
       value.action.join.mockResolvedValue({ ...door, request: 'waiting', name: 'Ana Ruiz' });
       await act(async () => screen.getByRole('button', { name: 'Ask to join' }).click());
