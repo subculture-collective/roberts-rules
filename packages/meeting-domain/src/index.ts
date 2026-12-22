@@ -1,5 +1,5 @@
 export { canonicalStringify } from './canonical.js'
-export { decide } from './decide.js'
+export { decide, permits } from './decide.js'
 export { replay } from './replay.js'
 export { createInitialState, reduce } from './reduce.js'
 export { validateMeetingCommand } from './validation.js'
@@ -30,6 +30,7 @@ export type {
   MeetingPhase,
   MeetingRole,
   Motion,
+  MotionResult,
   MotionStatus,
   PointOfOrder,
   PointRuling,
@@ -45,4 +46,6 @@ export type {
   VoteResult,
   VoteRuleSnapshot,
   VoteState,
+  VoteThreshold,
+  TieBreak,
 } from './types.js'

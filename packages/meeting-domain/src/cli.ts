@@ -5,22 +5,13 @@ import { isAbsolute, resolve } from 'node:path'
 import { canonicalStringify } from './canonical.js'
 import { replay } from './replay.js'
 import { validateMeetingCommand } from './validation.js'
-import type { CommandEnvelope, MeetingCommand, MeetingRole, RulesProfile } from './types.js'
+import type { CommandEnvelope, MeetingRole, RulesProfile } from './types.js'
 
 const FORMAT = 'roberts-rules-transcript-v1'
 const roles = new Set<MeetingRole>([
   'administrator', 'chair', 'parliamentarian', 'secretary', 'teller', 'delegate',
   'alternate', 'participant', 'observer', 'technicalOperator',
 ])
-const commandTypes = new Set<MeetingCommand['type']>([
-  'InitializeMeeting', 'OpenMeeting', 'RecessMeeting', 'ResumeMeeting', 'AdjournMeeting',
-  'CheckInParticipant', 'CheckOutParticipant', 'ActivateAlternate', 'AdoptAgenda', 'AdvanceAgenda',
-  'JoinRecognitionQueue', 'WithdrawRecognitionQueue', 'ReorderRecognitionQueue', 'IntroduceMotion',
-  'SecondMotion', 'AmendMotion', 'WithdrawMotion', 'TableMotion', 'DisposeMotion', 'OpenDebate',
-  'CloseDebate', 'RaisePointOfOrder', 'RuleOnPointOfOrder', 'AppealRuling', 'RecordAppealOutcome',
-  'OpenVote', 'CastVote', 'CloseVote', 'RecordVoteOutcome', 'ApplyChairCorrection',
-])
-
 interface TranscriptHeader { format: typeof FORMAT; profile: RulesProfile }
 
 async function main(args: readonly string[]): Promise<void> {
@@ -105,11 +96,7 @@ function validateEnvelope(value: unknown): CommandEnvelope {
   string(envelope.actorId, 'actorId')
   if (typeof envelope.role !== 'string' || !roles.has(envelope.role as MeetingRole)) throw new Error('role is invalid')
   string(envelope.occurredAt, 'occurredAt')
-  const command = object(envelope.command, 'command')
-  if (typeof command.type !== 'string' || !commandTypes.has(command.type as MeetingCommand['type'])) {
-    throw new Error('command.type is invalid')
-  }
-  validateMeetingCommand(command)
+  validateMeetingCommand(envelope.command)
   return value as CommandEnvelope
 }
 

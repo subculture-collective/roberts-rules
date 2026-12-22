@@ -89,7 +89,7 @@ describe('decision rules', () => {
     expect(decide(profile, state, { ...initializeEnvelope(), id: 'stale', role: 'observer' })).toEqual({
       accepted: false,
       code: 'STALE_VERSION',
-      explanation: 'Expected aggregate version 0, received 1',
+      explanation: 'The meeting moved on: the command was based on version 0, and the floor last changed at version 1',
     })
   })
 

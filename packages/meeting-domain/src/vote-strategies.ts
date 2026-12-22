@@ -106,13 +106,37 @@ export function tallyRankedChoiceVote(
     }
 
     const lowest = Math.min(...activeOptionIds.map((optionId) => totals[optionId]!))
-    const eliminatedOptionIds = activeOptionIds.filter((optionId) => totals[optionId] === lowest)
-    if (eliminatedOptionIds.length === activeOptionIds.length) {
+    const last = activeOptionIds.filter((optionId) => totals[optionId] === lowest)
+    const eliminatedOptionIds = last.length === activeOptionIds.length ? undefined : resolveElimination(last, activeOptionIds, totals, rounds)
+    if (eliminatedOptionIds === undefined) {
       rounds.push({ round, activeOptionIds, totals, exhausted, eliminatedOptionIds: [] })
-      return { ballotCount: Object.keys(ballots).length, result: 'tied', tiedOptionIds: activeOptionIds, rounds }
+      return { ballotCount: Object.keys(ballots).length, result: 'tied', tiedOptionIds: last, rounds }
     }
     rounds.push({ round, activeOptionIds, totals, exhausted, eliminatedOptionIds })
     const eliminated = new Set(eliminatedOptionIds)
     activeOptionIds = activeOptionIds.filter((optionId) => !eliminated.has(optionId))
   }
+}
+
+/**
+ * Chooses which of the options tied for last to eliminate, or returns undefined when the count cannot say.
+ * All of them go together only when their combined votes could not overtake the next option. Otherwise the
+ * one with the fewest votes in the latest earlier round goes first.
+ */
+function resolveElimination(
+  last: readonly string[],
+  activeOptionIds: readonly string[],
+  totals: Readonly<Record<string, number>>,
+  rounds: readonly RankedChoiceRound[],
+): readonly string[] | undefined {
+  if (last.length === 1) return last
+  const next = Math.min(...activeOptionIds.filter((optionId) => !last.includes(optionId)).map((optionId) => totals[optionId]!))
+  if (last.length * totals[last[0]!]! < next) return last
+  let candidates = last
+  for (const round of [...rounds].reverse()) {
+    const lowest = Math.min(...candidates.map((optionId) => round.totals[optionId]!))
+    candidates = candidates.filter((optionId) => round.totals[optionId] === lowest)
+    if (candidates.length === 1) return candidates
+  }
+  return undefined
 }
