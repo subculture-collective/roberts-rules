@@ -6,7 +6,9 @@ export interface SessionInfo { meetingId: string; actorId: string; role: Meeting
 export interface IdentityProof { code: string; verifier: string }
 /** What the meeting link shows to someone who is not in the meeting. `name` is the one they asked with. */
 export interface JoinView { admitted: boolean; doors: 'closed' | 'open' | 'over'; request: 'none' | 'waiting' | 'refused'; name: string | null; title: string | null; organizationName: string | null }
-export interface JoinRequests { open: boolean; waiting: readonly { id: string; name: string; askedAt: string }[] }
+/** The place that already has the name someone asks with. `expected`: nobody has used it yet. */
+export interface NamedSeat { participantId: string; role: MeetingRole; status: 'here' | 'left' | 'expected' }
+export interface JoinRequests { open: boolean; waiting: readonly { id: string; name: string; askedAt: string; seat?: NamedSeat }[] }
 export interface NewPerson { name: string; seat: 'delegate' | 'alternate' | 'participant' | 'observer'; alternateFor?: string }
 /** Someone new, who may hold an office too, or someone who already has a place in this meeting. */
 export type Admission = (NewPerson & { office?: 'chair' | 'secretary' | 'teller' | 'parliamentarian' }) | { participantId: string };
@@ -14,6 +16,8 @@ export interface MeetingMinutes { minutes: Minutes; info: MeetingInfo; officers:
 export type IdentityConfig = { enabled: false } | { enabled: true; foundationBaseUrl: string }
 
 const RETRY_DELAYS_MS = [500, 2_000];
+/** On bad wifi a request can hang for minutes, and what waits for it would hang too. */
+const TIMEOUT_MS = 30_000;
 
 export class MeetingActionClient {
   private readonly url: string;
@@ -45,6 +49,7 @@ export class MeetingActionClient {
   async setDoors(open: boolean): Promise<void> { await this.json(await this.send('/join-requests', 'PUT', { open })); }
   async admit(requestId: string, admit: Admission): Promise<Decision> { return this.json(await this.send(`/join-requests/${requestId}`, 'POST', { admit })); }
   async refuse(requestId: string): Promise<void> { await this.json(await this.send(`/join-requests/${requestId}`, 'POST', { refuse: true })); }
+  async refuseAll(): Promise<void> { await this.json(await this.send('/join-requests', 'DELETE')); }
   async removePerson(participantId: string): Promise<Decision> { return this.json(await this.send(`/people/${encodeURIComponent(participantId)}`, 'DELETE')); }
   async addPerson(person: NewPerson): Promise<Decision> { return this.json(await this.send('/people', 'POST', person)); }
 
@@ -82,7 +87,7 @@ export class MeetingActionClient {
 
   private send(path: string, method: string, body?: object): Promise<Response> {
     return this.fetcher(`${this.url}${path}`, {
-      method, credentials: 'include',
+      method, credentials: 'include', signal: AbortSignal.timeout(TIMEOUT_MS),
       ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
     });
   }

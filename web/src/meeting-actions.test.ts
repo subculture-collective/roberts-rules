@@ -11,7 +11,7 @@ describe('MeetingActionClient', () => {
     const fetcher = vi.fn().mockResolvedValueOnce(reply(200, { meetingId: 'm1', actorId: 'chair-1', role: 'chair' })).mockResolvedValueOnce(reply(204));
     await expect(client(fetcher).current()).resolves.toEqual({ meetingId: 'm1', actorId: 'chair-1', role: 'chair' });
     await client(fetcher).revoke();
-    expect(fetcher.mock.calls.map((call) => call[1])).toEqual([{ method: 'GET', credentials: 'include' }, { method: 'DELETE', credentials: 'include' }]);
+    expect(fetcher.mock.calls.map((call) => call[1])).toEqual([{ method: 'GET', credentials: 'include', signal: expect.any(AbortSignal) }, { method: 'DELETE', credentials: 'include', signal: expect.any(AbortSignal) }]);
     await expect(client(vi.fn().mockResolvedValue(reply(401, { error: 'AUTHENTICATION_REQUIRED' }))).current()).rejects.toMatchObject({ code: 'AUTHENTICATION_REQUIRED' });
   });
 

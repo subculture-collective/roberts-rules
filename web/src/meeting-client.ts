@@ -55,6 +55,8 @@ export class MeetingProjectionClient {
     globalThis.document?.removeEventListener('visibilitychange', this.checkSilence);
     this.socket?.close();
     this.socket = undefined;
+    // Whoever subscribes next, perhaps after signing in again, must not hear how this run ended.
+    this.projection = { status: 'connecting', clockOffset: 0 };
   }
 
   private async load(run: number): Promise<void> {

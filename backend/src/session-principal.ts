@@ -5,6 +5,7 @@ import { withTransaction } from './db.js';
 import type { MeetingPrincipal } from './meeting-service.js';
 import { identityLinkHash, type IdentityProof, type IdentitySignIn } from './identity.js';
 import type { PrincipalProvider } from './principal.js';
+import { PostgresMeetingStore } from './meeting-store.js';
 import { PostgresSessionStore } from './session-store.js';
 
 export const SESSION_COOKIE = 'rr_meeting_session';
@@ -31,7 +32,7 @@ export class SessionPrincipalProvider implements PrincipalProvider {
     const store=new PostgresSessionStore(this.pool);const now=this.now();
     const session=await store.findSession(hashToken(token),meetingId,new Date(now).toISOString()); if(!session)return null;
     if(Date.parse(session.expiresAt)-now<SESSION_RENEW_BELOW_MS)await store.extendSession(hashToken(token),new Date(Math.min(now+SESSION_MS,Date.parse(session.createdAt)+SESSION_MAX_MS)).toISOString());
-    return {actorId:session.participantId,role:session.role};
+    return {actorId:session.participantId,role:session.role,session:hashToken(token)};
   }
   /**
    * Redeems an enrollment token. With an identity proof, the proof is checked first and the seat is
@@ -41,6 +42,8 @@ export class SessionPrincipalProvider implements PrincipalProvider {
     const didHmac=proof?await this.verifiedIdentity(proof):undefined;
     const token=randomBytes(32).toString('base64url'); const now=new Date(); const expiresAt=new Date(now.getTime()+SESSION_MS).toISOString();
     const session=await withTransaction(this.pool,async(client)=>{
+      // Before the token's row, as in every other change (MeetingService.lock).
+      await new PostgresMeetingStore(client).lockMeeting(meetingId);
       const store=new PostgresSessionStore(client);
       const redeemed=await store.consumeEnrollment(meetingId,hashToken(enrollmentToken),hashToken(token),now.toISOString(),expiresAt);
       if(redeemed&&didHmac)await store.linkIdentity(redeemed,didHmac,now.toISOString());
@@ -52,7 +55,10 @@ export class SessionPrincipalProvider implements PrincipalProvider {
   async signIn(meetingId:string,proof:IdentityProof):Promise<RedeemedSession>{
     const didHmac=await this.verifiedIdentity(proof);
     const token=randomBytes(32).toString('base64url'); const expiresAt=new Date(Date.now()+SESSION_MS).toISOString();
-    const session=await withTransaction(this.pool,(client)=>new PostgresSessionStore(client).createSessionFromIdentity(meetingId,didHmac,hashToken(token),expiresAt));
+    const session=await withTransaction(this.pool,async(client)=>{
+      await new PostgresMeetingStore(client).lockMeeting(meetingId);
+      return new PostgresSessionStore(client).createSessionFromIdentity(meetingId,didHmac,hashToken(token),expiresAt);
+    });
     if(!session)throw new IdentityInvalidError();
     return {token,principal:{actorId:session.participantId,role:session.role},expiresAt};
   }

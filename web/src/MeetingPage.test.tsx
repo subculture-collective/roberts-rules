@@ -25,7 +25,7 @@ function clients(current: () => Promise<{meetingId:string;actorId:string;role:Me
       identityConfig: vi.fn(async () => identityEnabled ? { enabled: true as const, foundationBaseUrl: 'https://foundation.example.org' } : { enabled: false as const }),
       revoke: vi.fn(async () => undefined),
       join: vi.fn(async () => door), askToJoin: vi.fn(async () => undefined),
-      joinRequests: vi.fn(async (): Promise<JoinRequests> => ({ open: true, waiting: [] })), setDoors: vi.fn(async () => undefined), refuse: vi.fn(async () => undefined),
+      joinRequests: vi.fn(async (): Promise<JoinRequests> => ({ open: true, waiting: [] })), setDoors: vi.fn(async () => undefined), refuse: vi.fn(async () => undefined), refuseAll: vi.fn(async () => undefined),
       admit: vi.fn<MeetingPageClients['action']['admit']>(async () => ({ accepted: true, events: [] })), addPerson: vi.fn(async () => ({ accepted: true as const, events: [] })), removePerson: vi.fn(async () => ({ accepted: true as const, events: [] })),
       submit: vi.fn<MeetingPageClients['action']['submit']>(async () => ({ accepted: true, events: [] })),
     },
@@ -108,6 +108,32 @@ describe('MeetingPage', () => {
       value.action.join.mockResolvedValue({ ...door, admitted: true });
       await act(async () => vi.advanceTimersByTimeAsync(3_000));
       await screen.findByText(/In session/);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('lets someone who waits change their name or keep it, and keeps their place when the door closes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const value = clients(unauthenticated);
+      value.action.join.mockResolvedValue({ ...door, request: 'waiting', name: 'Ana' });
+      render(<MeetingPage meetingId={meetingId} clients={value}/>);
+      const press = async (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+      await screen.findByText(/You asked to join as/);
+      await press('Change my name'); await press('Cancel');
+      expect(document.activeElement?.textContent).toBe('Change my name'); expect(value.action.askToJoin).not.toHaveBeenCalled();
+      await press('Change my name'); fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Ana Ruiz' } });
+      value.action.join.mockResolvedValue({ ...door, request: 'waiting', name: 'Ana Ruiz' });
+      await press('Ask with this name');
+      expect(value.action.askToJoin).toHaveBeenCalledWith('Ana Ruiz');
+      await press('Change my name'); value.action.join.mockResolvedValue({ ...door, doors: 'closed', request: 'waiting', name: 'Ana Ruiz' });
+      await act(async () => vi.advanceTimersByTimeAsync(3_000));
+      expect(screen.getByText(/You asked to join as/).textContent).toBe('You asked to join as Ana Ruiz.');
+      expect(screen.queryByLabelText('Your name')).toBeNull(); expect(screen.queryByText(/not letting people in/)).toBeNull();
+      // Every change is announced from the same region.
+      const region = screen.getByText(/You asked to join as/).closest('[role=status]');
+      value.action.join.mockResolvedValue({ ...door, request: 'refused', name: 'Ana Ruiz' });
+      await act(async () => vi.advanceTimersByTimeAsync(3_000));
+      expect(screen.getByText(/You were not let in/).closest('[role=status]')).toBe(region);
     } finally { vi.useRealTimers(); }
   });
 
