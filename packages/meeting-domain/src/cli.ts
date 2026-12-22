@@ -4,23 +4,14 @@ import { isAbsolute, resolve } from 'node:path'
 
 import { canonicalStringify } from './canonical.js'
 import { replay } from './replay.js'
-import { validateMeetingCommand } from './validation.js'
-import type { CommandEnvelope, MeetingCommand, MeetingRole, RulesProfile } from './types.js'
+import { validateMeetingCommand, validateRulesProfile } from './validation.js'
+import type { CommandEnvelope, MeetingRole, RulesProfile } from './types.js'
 
 const FORMAT = 'roberts-rules-transcript-v1'
 const roles = new Set<MeetingRole>([
   'administrator', 'chair', 'parliamentarian', 'secretary', 'teller', 'delegate',
   'alternate', 'participant', 'observer', 'technicalOperator',
 ])
-const commandTypes = new Set<MeetingCommand['type']>([
-  'InitializeMeeting', 'OpenMeeting', 'RecessMeeting', 'ResumeMeeting', 'AdjournMeeting',
-  'CheckInParticipant', 'CheckOutParticipant', 'ActivateAlternate', 'AdoptAgenda', 'AdvanceAgenda',
-  'JoinRecognitionQueue', 'WithdrawRecognitionQueue', 'ReorderRecognitionQueue', 'IntroduceMotion',
-  'SecondMotion', 'AmendMotion', 'WithdrawMotion', 'TableMotion', 'DisposeMotion', 'OpenDebate',
-  'CloseDebate', 'RaisePointOfOrder', 'RuleOnPointOfOrder', 'AppealRuling', 'RecordAppealOutcome',
-  'OpenVote', 'CastVote', 'CloseVote', 'RecordVoteOutcome', 'ApplyChairCorrection',
-])
-
 interface TranscriptHeader { format: typeof FORMAT; profile: RulesProfile }
 
 async function main(args: readonly string[]): Promise<void> {
@@ -71,31 +62,10 @@ function assertHeader(fixture: string, value: unknown): asserts value is Transcr
   try {
     const header = object(value, 'header')
     if (header.format !== FORMAT) throw new Error(`format must be ${FORMAT}`)
-    validateProfile(header.profile)
+    validateRulesProfile(header.profile)
   } catch (error) {
     fail(fixture, 1, errorMessage(error))
   }
-}
-
-function validateProfile(value: unknown): asserts value is RulesProfile {
-  const profile = object(value, 'profile')
-  string(profile.id, 'profile.id')
-  positiveInteger(profile.version, 'profile.version')
-  const quorum = object(profile.quorum, 'profile.quorum')
-  if (quorum.type !== 'fixed') throw new Error('profile.quorum.type must be fixed')
-  nonnegativeInteger(quorum.minimum, 'profile.quorum.minimum')
-  const debate = object(profile.debate, 'profile.debate')
-  nonnegativeNumber(debate.defaultDurationSeconds, 'profile.debate.defaultDurationSeconds')
-  stringArray(profile.voteMethods, 'profile.voteMethods')
-  const threshold = object(profile.motionThreshold, 'profile.motionThreshold')
-  positiveInteger(threshold.numerator, 'profile.motionThreshold.numerator')
-  positiveInteger(threshold.denominator, 'profile.motionThreshold.denominator')
-  if (threshold.basis !== 'votesCast') throw new Error('profile.motionThreshold.basis must be votesCast')
-  if (profile.tiePolicy !== 'motionFails' && profile.tiePolicy !== 'chairDecides') {
-    throw new Error('profile.tiePolicy is invalid')
-  }
-  const overrides = object(profile.overrides, 'profile.overrides')
-  stringArray(overrides.quorumIndependentActions, 'profile.overrides.quorumIndependentActions')
 }
 
 function validateEnvelope(value: unknown): CommandEnvelope {
@@ -105,11 +75,7 @@ function validateEnvelope(value: unknown): CommandEnvelope {
   string(envelope.actorId, 'actorId')
   if (typeof envelope.role !== 'string' || !roles.has(envelope.role as MeetingRole)) throw new Error('role is invalid')
   string(envelope.occurredAt, 'occurredAt')
-  const command = object(envelope.command, 'command')
-  if (typeof command.type !== 'string' || !commandTypes.has(command.type as MeetingCommand['type'])) {
-    throw new Error('command.type is invalid')
-  }
-  validateMeetingCommand(command)
+  validateMeetingCommand(envelope.command)
   return value as CommandEnvelope
 }
 
@@ -120,17 +86,8 @@ function object(value: unknown, name: string): Record<string, unknown> {
 function string(value: unknown, name: string): asserts value is string {
   if (typeof value !== 'string') throw new Error(`${name} must be a string`)
 }
-function stringArray(value: unknown, name: string): asserts value is string[] {
-  if (!Array.isArray(value) || value.some((item: unknown) => typeof item !== 'string')) throw new Error(`${name} must be a string array`)
-}
 function nonnegativeInteger(value: unknown, name: string): void {
   if (!Number.isInteger(value) || (value as number) < 0) throw new Error(`${name} must be a nonnegative integer`)
-}
-function positiveInteger(value: unknown, name: string): void {
-  if (!Number.isInteger(value) || (value as number) <= 0) throw new Error(`${name} must be a positive integer`)
-}
-function nonnegativeNumber(value: unknown, name: string): void {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new Error(`${name} must be nonnegative`)
 }
 function fail(fixture: string, line: number, message: string): never {
   throw new Error(`${fixture}:${line}: ${message}`)

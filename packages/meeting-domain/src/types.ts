@@ -12,13 +12,17 @@ export type MeetingRole =
 
 export type MeetingPhase = 'uninitialized' | 'initialized' | 'open' | 'recessed' | 'adjourned'
 
+export interface VoteThreshold { numerator: number; denominator: number; basis: 'votesCast' }
+
 export interface RulesProfile {
   id: string
   version: number
   quorum: { type: 'fixed'; minimum: number }
   debate: { defaultDurationSeconds: number }
   voteMethods: readonly VoteMethod[]
-  motionThreshold: { numerator: number; denominator: number; basis: 'votesCast' }
+  motionThreshold: VoteThreshold
+  /** Other thresholds the chair may choose when opening a vote, by name, such as two-thirds. */
+  thresholds?: Readonly<Record<string, VoteThreshold>>
   tiePolicy: 'motionFails' | 'chairDecides'
   overrides: { quorumIndependentActions: readonly string[] }
 }
@@ -34,6 +38,7 @@ export interface AttendanceRecord {
 export type AgendaItemStatus = 'pending' | 'current' | 'completed'
 export interface AgendaItem { id: string; title: string; status: AgendaItemStatus }
 export type RecognitionSide = 'pro' | 'con'
+export type MotionResult = 'adopted' | 'rejected'
 export type MotionStatus = 'pendingSecond' | 'active' | 'withdrawn' | 'tabled' | 'disposed'
 export interface Motion {
   id: string
@@ -41,9 +46,12 @@ export interface Motion {
   moverId: string
   seconderId?: string
   parentId?: string
+  /** On an amendment: the full text its parent takes if the amendment is adopted. */
+  replacementText?: string
   status: MotionStatus
   completionReason?: string
   disposition?: string
+  result?: MotionResult
 }
 export interface DebateState { motionId: string; openedAt: string; closesAt: string; status: 'open' | 'closed'; closedAt?: string; reason?: string }
 export type PointRuling = 'upheld' | 'denied'
@@ -58,9 +66,11 @@ export interface BallotRecord { choice: BallotChoice; castAt: string }
 export interface CandidateBallotRecord { optionId: string; castAt: string }
 export interface RankedBallotRecord { ranking: readonly string[]; castAt: string }
 export interface RankedChoiceRound { round: number; activeOptionIds: readonly string[]; totals: Readonly<Record<string, number>>; exhausted: number; eliminatedOptionIds: readonly string[] }
-export interface VoteRuleSnapshot { rulesProfileId: string; rulesProfileVersion: number; threshold: RulesProfile['motionThreshold']; tiePolicy: RulesProfile['tiePolicy'] }
-export interface VoteState { id: string; motionId: string; method: VoteMethod; visibility: 'nonSecretSimulator'; rule: VoteRuleSnapshot; weights?: Readonly<Record<string, number>>; optionIds?: readonly string[]; status: 'open' | 'closed' | 'recorded'; openedAt: string; closedAt?: string; ballots: Readonly<Record<string, BallotRecord | CandidateBallotRecord | RankedBallotRecord>>; yes?: number; no?: number; abstain?: number; totals?: Readonly<Record<string, number>>; rounds?: readonly RankedChoiceRound[]; ballotCount?: number; result?: VoteResult; winnerOptionId?: string; tiedOptionIds?: readonly string[]; recordedAt?: string; recorderId?: string }
-export interface VoteOutcome { voteId: string; motionId: string; method: VoteMethod; visibility: 'nonSecretSimulator'; rule: VoteRuleSnapshot; weights?: Readonly<Record<string, number>>; optionIds?: readonly string[]; yes?: number; no?: number; abstain?: number; totals?: Readonly<Record<string, number>>; rounds?: readonly RankedChoiceRound[]; ballotCount?: number; result: VoteResult; winnerOptionId?: string; tiedOptionIds?: readonly string[]; recordedAt: string; recorderId: string }
+export interface VoteRuleSnapshot { rulesProfileId: string; rulesProfileVersion: number; threshold: VoteThreshold; thresholdName?: string; tiePolicy: RulesProfile['tiePolicy'] }
+/** The chair's decision on a tied vote, under a profile whose tie policy is `chairDecides`. */
+export interface TieBreak { result: MotionResult; decidedAt: string; deciderId: string }
+export interface VoteState { id: string; motionId: string; method: VoteMethod; visibility: 'nonSecretSimulator'; rule: VoteRuleSnapshot; weights?: Readonly<Record<string, number>>; optionIds?: readonly string[]; status: 'open' | 'closed' | 'recorded'; openedAt: string; closedAt?: string; ballots: Readonly<Record<string, BallotRecord | CandidateBallotRecord | RankedBallotRecord>>; yes?: number; no?: number; abstain?: number; totals?: Readonly<Record<string, number>>; rounds?: readonly RankedChoiceRound[]; ballotCount?: number; result?: VoteResult; winnerOptionId?: string; tiedOptionIds?: readonly string[]; recordedAt?: string; recorderId?: string; tieBreak?: TieBreak }
+export interface VoteOutcome { voteId: string; motionId: string; method: VoteMethod; visibility: 'nonSecretSimulator'; rule: VoteRuleSnapshot; weights?: Readonly<Record<string, number>>; optionIds?: readonly string[]; yes?: number; no?: number; abstain?: number; totals?: Readonly<Record<string, number>>; rounds?: readonly RankedChoiceRound[]; ballotCount?: number; result: VoteResult; winnerOptionId?: string; tiedOptionIds?: readonly string[]; recordedAt: string; recorderId: string; tieBreak?: TieBreak }
 export type CorrectionPatch =
   | { type: 'motionText'; motionId: string; correctedText: string }
   | { type: 'agendaTitle'; itemId: string; correctedTitle: string }
@@ -73,6 +83,8 @@ export interface MeetingState {
   rulesProfileVersion: number
   phase: MeetingPhase
   version: number
+  /** The version of the last event that changed the business before the meeting. See ADR 0011. */
+  floorVersion: number
   agenda: readonly AgendaItem[]
   attendance: Readonly<Record<string, AttendanceRecord>>
   quorum: { present: number; required: number; met: boolean }
@@ -105,18 +117,19 @@ export type MeetingCommand =
   | { type: 'ReorderRecognitionQueue'; side: RecognitionSide; participantIds: readonly string[] }
   | { type: 'IntroduceMotion'; motionId: string; text: string }
   | { type: 'SecondMotion'; motionId: string }
-  | { type: 'AmendMotion'; motionId: string; text: string; parentId: string }
+  | { type: 'AmendMotion'; motionId: string; text: string; parentId: string; replacementText?: string }
   | { type: 'WithdrawMotion'; motionId: string; reason?: string }
   | { type: 'TableMotion'; motionId: string; reason: string }
-  | { type: 'DisposeMotion'; motionId: string; disposition: string }
-  | { type: 'OpenDebate'; motionId: string; closesAt: string }
+  | { type: 'DisposeMotion'; motionId: string; disposition: string; result?: MotionResult }
+  /** Without `closesAt`, debate lasts `durationSeconds`, or the profile's default duration. */
+  | { type: 'OpenDebate'; motionId: string; closesAt?: string; durationSeconds?: number }
   | { type: 'CloseDebate'; motionId: string; reason?: string }
   | { type: 'RaisePointOfOrder'; pointId: string; text: string }
   | { type: 'RuleOnPointOfOrder'; pointId: string; ruling: PointRuling; reason: string }
   | { type: 'AppealRuling'; pointId: string; appealId: string; grounds?: string }
   | { type: 'RecordAppealOutcome'; pointId: string; appealId: string; outcome: AppealOutcome; reason: string }
-  | { type: 'OpenVote'; voteId: string; motionId: string; method: 'counted' | 'rollCall' }
-  | { type: 'OpenVote'; voteId: string; motionId: string; method: 'weighted'; weights: Readonly<Record<string, number>> }
+  | { type: 'OpenVote'; voteId: string; motionId: string; method: 'counted' | 'rollCall'; threshold?: string }
+  | { type: 'OpenVote'; voteId: string; motionId: string; method: 'weighted'; weights: Readonly<Record<string, number>>; threshold?: string }
   | { type: 'OpenVote'; voteId: string; motionId: string; method: 'plurality'; optionIds: readonly string[] }
   | { type: 'OpenVote'; voteId: string; motionId: string; method: 'rankedChoice'; optionIds: readonly string[] }
   | { type: 'CastVote'; voteId: string; choice: BallotChoice }
@@ -124,6 +137,7 @@ export type MeetingCommand =
   | { type: 'CastVote'; voteId: string; ranking: readonly string[] }
   | { type: 'CloseVote'; voteId: string }
   | { type: 'RecordVoteOutcome'; voteId: string }
+  | { type: 'BreakTie'; voteId: string; result: MotionResult }
   | { type: 'ApplyChairCorrection'; correctionId: string; affectedEventId: string; reason: string; patch: CorrectionPatch }
 
 export interface CommandEnvelope {
@@ -147,10 +161,10 @@ export type MeetingEventType =
   | 'QuorumChanged'
   | 'AgendaAdopted' | 'AgendaAdvanced'
   | 'RecognitionQueueJoined' | 'RecognitionQueueWithdrawn' | 'RecognitionQueueReordered'
-  | 'MotionIntroduced' | 'MotionSeconded' | 'MotionAmended' | 'MotionWithdrawn' | 'MotionTabled' | 'MotionDisposed'
+  | 'MotionIntroduced' | 'MotionSeconded' | 'MotionAmended' | 'MotionWithdrawn' | 'MotionTabled' | 'MotionDisposed' | 'MotionTextAmended'
   | 'DebateOpened' | 'DebateClosed'
   | 'PointOfOrderRaised' | 'PointOfOrderRuled' | 'RulingAppealed' | 'AppealOutcomeRecorded'
-  | 'VoteOpened' | 'VoteCast' | 'VoteClosed' | 'VoteOutcomeRecorded'
+  | 'VoteOpened' | 'VoteCast' | 'VoteClosed' | 'VoteOutcomeRecorded' | 'TieBroken'
   | 'ChairCorrectionApplied'
 
 export interface MeetingEventPayloadMap {
@@ -173,7 +187,8 @@ export interface MeetingEventPayloadMap {
   MotionAmended: { motion: Motion }
   MotionWithdrawn: { motionId: string; reason?: string }
   MotionTabled: { motionId: string; reason: string }
-  MotionDisposed: { motionId: string; disposition: string }
+  MotionDisposed: { motionId: string; disposition: string; result?: MotionResult }
+  MotionTextAmended: { motionId: string; amendmentId: string; text: string }
   DebateOpened: { debate: DebateState }
   DebateClosed: { motionId: string; closedAt: string; reason?: string }
   PointOfOrderRaised: { point: PointOfOrder }
@@ -184,6 +199,7 @@ export interface MeetingEventPayloadMap {
   VoteCast: { voteId: string; voterId: string; ballot: BallotRecord | CandidateBallotRecord | RankedBallotRecord }
   VoteClosed: { voteId: string; closedAt: string }
   VoteOutcomeRecorded: { outcome: VoteOutcome }
+  TieBroken: { voteId: string; tieBreak: TieBreak }
   ChairCorrectionApplied: CorrectionRecord
 }
 

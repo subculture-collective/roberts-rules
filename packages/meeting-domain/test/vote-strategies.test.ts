@@ -143,3 +143,27 @@ describe('ranked-choice vote tally', () => {
     })
   })
 })
+
+describe('ranked-choice ties for last place', () => {
+  const ballots = (...groups: readonly [number, readonly string[]][]): Record<string, RankedBallotRecord> => Object.fromEntries(
+    groups.flatMap(([count, ranking], group) => Array.from({ length: count }, (_, index) => [`${group}-${index}`, { ranking, castAt: '2026-12-22T19:00:00.000Z' }])),
+  )
+
+  it('does not eliminate tied options together when their voters could still outvote the leader', () => {
+    // Six of ten voters want B or C over A. Dropping B and C at once would elect A.
+    expect(tallyRankedChoiceVote(ballots([4, ['A']], [3, ['B', 'C']], [3, ['C', 'B']]), ['A', 'B', 'C']))
+      .toMatchObject({ result: 'tied', tiedOptionIds: ['B', 'C'], rounds: [{ eliminatedOptionIds: [] }] })
+  })
+
+  it('breaks a tie for last with the latest earlier round that separates the options', () => {
+    // D goes first and its ballot moves to C, which leaves B and C tied. C had fewer first choices.
+    const outcome = tallyRankedChoiceVote(ballots([5, ['A']], [3, ['B', 'A']], [2, ['C', 'B']], [1, ['D', 'C']]), ['A', 'B', 'C', 'D'])
+    expect(outcome.rounds.map((round) => round.eliminatedOptionIds)).toEqual([['D'], ['C'], []])
+    expect(outcome).toMatchObject({ result: 'tied', tiedOptionIds: ['A', 'B'] })
+  })
+
+  it('eliminates tied options together when they cannot catch the next one', () => {
+    expect(tallyRankedChoiceVote(ballots([4, ['A']], [4, ['B']], [1, ['C', 'A']], [1, ['D', 'A']]), ['A', 'B', 'C', 'D']))
+      .toMatchObject({ result: 'selected', winnerOptionId: 'A', rounds: [{ eliminatedOptionIds: ['C', 'D'] }, {}] })
+  })
+})

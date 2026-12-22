@@ -18,7 +18,7 @@ export interface DevFixture{meetingId:string;meetingUrl:string;enrollments:Recor
 
 export async function createDevFixture(pool:Pool,origin:string,id:()=>string=randomUUID):Promise<DevFixture>{
   const meetingId=id();const service=new MeetingService(pool);await service.createMeeting(meetingId,profile);
-  const submit=async(actorId:string,role:MeetingRole,command:Parameters<typeof service.submitCommand>[1]['command'])=>{const state=await service.snapshot(meetingId);const decision=await service.submitCommand({actorId,role},{meetingId,commandId:id(),expectedVersion:state.version,occurredAt:new Date().toISOString(),command});if(!decision.accepted)throw new Error(`fixture command rejected: ${decision.code}`);};
+  const submit=async(actorId:string,role:MeetingRole,command:Parameters<typeof service.submitCommand>[1]['command'])=>{const {state}=await service.snapshot(meetingId);const decision=await service.submitCommand({actorId,role},{meetingId,commandId:id(),expectedVersion:state.version,command});if(!decision.accepted)throw new Error(`fixture command rejected: ${decision.code}`);};
   try{
     await submit('administrator-1','administrator',{type:'InitializeMeeting',meetingId});
     await submit('secretary-1','secretary',{type:'CheckInParticipant',participantId:'delegate-1',participantRole:'delegate'});

@@ -120,14 +120,20 @@ describe('private meeting HTTP boundary', () => {
 
   it('derives command authority from the principal and returns domain rejections', async () => {
     const { application, url } = await start({ actorId: 'chair-1', role: 'chair' });
-    const response = await fetch(`${url}/api/meetings/00000000-0000-4000-8000-000000000030/commands`, { method: 'POST', headers:{origin:'http://localhost:5173'}, body: JSON.stringify({ commandId: 'open-1', expectedVersion: 1, occurredAt: '2026-07-10T20:00:00.000Z', command: { type: 'OpenMeeting' } }) });
+    const response = await fetch(`${url}/api/meetings/00000000-0000-4000-8000-000000000030/commands`, { method: 'POST', headers:{origin:'http://localhost:5173'}, body: JSON.stringify({ commandId: 'open-1', expectedVersion: 1, command: { type: 'OpenMeeting' } }) });
     expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ code: 'STALE_VERSION' });
     expect(application.submitCommand.mock.calls[0]?.[0]).toEqual({ actorId: 'chair-1', role: 'chair' });
   });
 
+  it('refuses a time from the client, because the server sets it', async () => {
+    const { application, url } = await start({ actorId: 'chair-1', role: 'chair' });
+    const response = await fetch(`${url}/api/meetings/00000000-0000-4000-8000-000000000030/commands`, { method: 'POST', headers:{origin:'http://localhost:5173'}, body: JSON.stringify({ commandId: 'open-1', expectedVersion: 1, occurredAt: '2026-07-10T20:00:00.000Z', command: { type: 'OpenMeeting' } }) });
+    expect(response.status).toBe(400); expect(application.submitCommand).not.toHaveBeenCalled();
+  });
+
   it('rejects client-supplied authority and missing authentication', async () => {
     const authenticated = await start({ actorId: 'chair-1', role: 'chair' });
-    const forbidden = await fetch(`${authenticated.url}/api/meetings/00000000-0000-4000-8000-000000000030/commands`, { method: 'POST', headers:{origin:'http://localhost:5173'}, body: JSON.stringify({ actorId: 'fake', commandId: 'x', expectedVersion: 0, occurredAt: '2026-07-10T20:00:00.000Z', command: { type: 'OpenMeeting' } }) });
+    const forbidden = await fetch(`${authenticated.url}/api/meetings/00000000-0000-4000-8000-000000000030/commands`, { method: 'POST', headers:{origin:'http://localhost:5173'}, body: JSON.stringify({ actorId: 'fake', commandId: 'x', expectedVersion: 0, command: { type: 'OpenMeeting' } }) });
     expect(forbidden.status).toBe(400); expect(await forbidden.json()).toEqual({ error: 'ENVELOPE_AUTHORITY_FORBIDDEN' });
     const anonymous = await start(null);
     expect((await fetch(`${anonymous.url}/api/meetings/00000000-0000-4000-8000-000000000030/snapshot`)).status).toBe(401);

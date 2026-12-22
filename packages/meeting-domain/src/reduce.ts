@@ -1,4 +1,10 @@
-import type { MeetingEvent, MeetingState, RulesProfile } from './types.js'
+import type { MeetingEvent, MeetingEventType, MeetingState, RulesProfile } from './types.js'
+
+// What one participant does for themselves. It never changes the business other people are looking at.
+const individualEvents: ReadonlySet<MeetingEventType> = new Set<MeetingEventType>([
+  'ParticipantCheckedIn', 'ParticipantCheckedOut', 'AlternateActivated', 'QuorumChanged',
+  'RecognitionQueueJoined', 'RecognitionQueueWithdrawn', 'VoteCast',
+])
 
 export function createInitialState(profile: RulesProfile): MeetingState {
   return {
@@ -6,6 +12,7 @@ export function createInitialState(profile: RulesProfile): MeetingState {
     rulesProfileVersion: profile.version,
     phase: 'uninitialized',
     version: 0,
+    floorVersion: 0,
     agenda: [],
     attendance: {},
     quorum: { present: 0, required: profile.quorum.minimum, met: profile.quorum.minimum === 0 },
@@ -31,6 +38,7 @@ export function reduce(state: MeetingState, event: MeetingEvent): MeetingState {
   return {
     ...next,
     version: event.aggregateVersion,
+    floorVersion: individualEvents.has(event.type) ? state.floorVersion : event.aggregateVersion,
     processedCommands: {
       ...state.processedCommands,
       [event.causationId]: { accepted: true, events: [...priorEvents, event] },
@@ -158,7 +166,15 @@ function applyEvent(state: MeetingState, event: MeetingEvent): MeetingState {
     case 'MotionTabled':
       return completeMotion(state, event.payload.motionId, 'tabled', event.payload.reason)
     case 'MotionDisposed':
-      return completeMotion(state, event.payload.motionId, 'disposed', undefined, event.payload.disposition)
+      return completeMotion(state, event.payload.motionId, 'disposed', undefined, event.payload.disposition, event.payload.result)
+    case 'MotionTextAmended':
+      return {
+        ...state,
+        motions: {
+          ...state.motions,
+          [event.payload.motionId]: { ...state.motions[event.payload.motionId]!, text: event.payload.text },
+        },
+      }
     case 'DebateOpened':
       return { ...state, debate: { ...event.payload.debate } }
     case 'DebateClosed':
@@ -285,6 +301,15 @@ function applyEvent(state: MeetingState, event: MeetingEvent): MeetingState {
         outcomes: [...state.outcomes, { ...outcome }],
       }
     }
+    case 'TieBroken': {
+      const { voteId, tieBreak } = event.payload
+      const decided = { result: tieBreak.result, tieBreak: { ...tieBreak } }
+      return {
+        ...state,
+        votes: { ...state.votes, [voteId]: { ...state.votes[voteId]!, ...decided } },
+        outcomes: state.outcomes.map((outcome) => outcome.voteId === voteId ? { ...outcome, ...decided } : outcome),
+      }
+    }
     case 'ChairCorrectionApplied':
       return applyCorrection(state, event.payload)
     default:
@@ -332,7 +357,7 @@ function applyCorrection(state: MeetingState, correction: MeetingState['correcti
   }
 }
 
-function completeMotion(state: MeetingState, motionId: string, status: 'withdrawn' | 'tabled' | 'disposed', reason?: string, disposition?: string): MeetingState {
+function completeMotion(state: MeetingState, motionId: string, status: 'withdrawn' | 'tabled' | 'disposed', reason?: string, disposition?: string, result?: 'adopted' | 'rejected'): MeetingState {
   return {
     ...state,
     motions: {
@@ -342,6 +367,7 @@ function completeMotion(state: MeetingState, motionId: string, status: 'withdraw
         status,
         ...(reason === undefined ? {} : { completionReason: reason }),
         ...(disposition === undefined ? {} : { disposition }),
+        ...(result === undefined ? {} : { result }),
       },
     },
     motionStack: state.motionStack.filter((id) => id !== motionId),
