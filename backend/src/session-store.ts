@@ -44,6 +44,13 @@ export class PostgresSessionStore {
     return (await this.client.query('SELECT 1 FROM meeting_sessions WHERE token_hash=$1 AND revoked_at IS NULL', [tokenHash])).rowCount === 0;
   }
 
+  /** Everyone who has been in the meeting as its chair or its secretary, in the order they came. */
+  async findOfficers(meetingId: string): Promise<{ participantId: string; role: 'chair' | 'secretary' }[]> {
+    const result = await this.client.query<{ participant_id: string; role: 'chair' | 'secretary' }>(
+      "SELECT participant_id, role FROM meeting_sessions WHERE meeting_id=$1 AND role IN ('chair','secretary') GROUP BY participant_id, role ORDER BY min(created_at)", [meetingId]);
+    return result.rows.map((row) => ({ participantId: row.participant_id, role: row.role }));
+  }
+
   /** Ends every session of one seat. */
   async revokeSeat(meetingId: string, participantId: string, now: string): Promise<void> {
     await this.client.query('UPDATE meeting_sessions SET revoked_at=$3 WHERE meeting_id=$1 AND participant_id=$2 AND revoked_at IS NULL', [meetingId, participantId, now]);

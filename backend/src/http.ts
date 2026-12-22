@@ -5,12 +5,13 @@ import { JoiningError, type MeetingJoining } from './joining.js';
 import { logFailure } from './log.js';
 import { personName } from './meeting-setup.js';
 import type { PrincipalProvider } from './principal.js';
-import { MeetingServiceError, type MeetingPrincipal, type MeetingSnapshot, type SubmitCommandInput } from './meeting-service.js';
+import { MeetingServiceError, type MeetingMinutes, type MeetingPrincipal, type MeetingSnapshot, type SubmitCommandInput } from './meeting-service.js';
 import { clearSessionCookie, IdentityInvalidError, readSessionToken, sessionCookie, type SessionPrincipalProvider } from './session-principal.js';
 
 export interface MeetingApplication {
   submitCommand(principal: MeetingPrincipal, input: SubmitCommandInput): Promise<Decision>;
   snapshot(id: string): Promise<MeetingSnapshot>;
+  minutes(id: string): Promise<MeetingMinutes>;
 }
 
 const uuid = z.string().uuid();
@@ -39,6 +40,8 @@ async function body(request: IncomingMessage): Promise<unknown> {
 class HttpError extends Error { constructor(readonly status: number, readonly code: string) { super(code); } }
 function send(response: ServerResponse, status: number, value: unknown) { response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); response.end(JSON.stringify(value)); }
 
+const isOfficer = ({ role }: MeetingPrincipal) => role === 'chair' || role === 'secretary';
+
 export type Joining = Pick<MeetingJoining, keyof MeetingJoining>;
 export type SessionProvider = Pick<SessionPrincipalProvider, 'redeem' | 'signIn' | 'revoke' | 'identityEnabled'>;
 
@@ -57,7 +60,7 @@ export function createHttpHandler(application: MeetingApplication, principals: P
       response.setHeader('set-cookie', sessionCookie(meetingId, token, secureCookies)); send(response, 201, {}); return true;
     }
     if (!principal) throw new HttpError(401, 'AUTHENTICATION_REQUIRED');
-    if (principal.role !== 'chair' && principal.role !== 'secretary') throw new HttpError(403, 'ROLE_FORBIDDEN');
+    if (!isOfficer(principal)) throw new HttpError(403, 'ROLE_FORBIDDEN');
     if (action === 'GET join-requests') { send(response, 200, await joining.requests(meetingId)); return true; }
     if (action === 'PUT join-requests') { await joining.setOpen(principal, meetingId, doorsSchema.parse(await body(request)).open); send(response, 200, {}); return true; }
     if (action === 'DELETE join-requests') { await joining.refuseAll(principal, meetingId); send(response, 200, {}); return true; }
@@ -101,7 +104,8 @@ export function createHttpHandler(application: MeetingApplication, principals: P
       if (await handleJoining(request, response, url.pathname)) return;
       const commandMatch = url.pathname.match(/^\/api\/meetings\/([^/]+)\/commands$/);
       const snapshotMatch = url.pathname.match(/^\/api\/meetings\/([^/]+)\/snapshot$/);
-      const meetingId = uuid.parse(commandMatch?.[1] ?? snapshotMatch?.[1]);
+      const minutesMatch = url.pathname.match(/^\/api\/meetings\/([^/]+)\/minutes$/);
+      const meetingId = uuid.parse(commandMatch?.[1] ?? snapshotMatch?.[1] ?? minutesMatch?.[1]);
       const principal = await principals.authenticate(request, meetingId); if (!principal) throw new HttpError(401, 'AUTHENTICATION_REQUIRED');
       if (request.method === 'POST' && commandMatch) {
         if(request.headers.origin!==allowedOrigin)throw new HttpError(403,'ORIGIN_FORBIDDEN');
@@ -113,6 +117,10 @@ export function createHttpHandler(application: MeetingApplication, principals: P
         send(response, 200, decision); return;
       }
       if (request.method === 'GET' && snapshotMatch) { send(response, 200, await application.snapshot(meetingId)); return; }
+      if (request.method === 'GET' && minutesMatch) {
+        if (!isOfficer(principal)) throw new HttpError(403, 'ROLE_FORBIDDEN');
+        send(response, 200, await application.minutes(meetingId)); return;
+      }
       throw new HttpError(404, 'NOT_FOUND');
     } catch (error) {
       if (error instanceof MeetingServiceError && error.code === 'SESSION_ENDED') return send(response, 401, { error: 'AUTHENTICATION_REQUIRED' });

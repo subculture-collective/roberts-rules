@@ -35,6 +35,8 @@ profiles. It does not bundle or reproduce prose from *Robert's Rules of Order*.
 - **Joining.** Everyone else opens the meeting link or its QR code, gives a name
   and asks to join. The chair or the secretary lets each person in, gives back a
   place someone lost, or removes someone (ADR 0014).
+- **Draft minutes.** The chair and the secretary get minutes drafted from the
+  journal, with names, times, motions, votes and attendance, to copy or print.
 - **Sessions.** Being let in, a personal link or an enrollment token starts a
   revocable, meeting-scoped session. It lasts while the meeting page is in use:
   it ends after 30 idle minutes and always within 12 hours.
@@ -104,8 +106,11 @@ At the meeting:
    voting member counts toward quorum from then on.
 3. Someone whose phone died asks again under the same name, and the secretary
    presses **Let back in**.
+4. The chair or the secretary opens **Draft minutes** during or after the
+   meeting, then copies them into a document or prints them.
 
-If the chair and the secretary both lose access, issue a token for `chair-1` or
+If the chair and the secretary both lose access, during the meeting or when they
+need the minutes later, issue a token for `chair-1` or
 `secretary-1` as described under [Operator commands](#operator-commands).
 
 `--quorum` uses the default rules: a majority decides, the chair can ask for two

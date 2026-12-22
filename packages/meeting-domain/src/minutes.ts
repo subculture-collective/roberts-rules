@@ -1,0 +1,94 @@
+import { createInitialState, reduce } from './reduce.js'
+import type { AttendanceRecord, MeetingEvent, MeetingState, Motion, PointOfOrder, RulesProfile, VoteState } from './types.js'
+
+export interface MinutesMotion {
+  /** As it ended: with the text as amended or corrected, and its outcome if it has one. */
+  motion: Motion
+  /** The text as first proposed, when it differs. */
+  originalText?: string
+  /** Who voted how is kept for a roll call only. Other votes have no ballots here. */
+  votes: readonly VoteState[]
+  amendments: readonly MinutesMotion[]
+}
+
+/** What a secretary needs to write minutes: what was done and when, not what was said. People are IDs, as in the journal. */
+export interface Minutes {
+  openedAt?: string
+  adjournedAt?: string
+  recesses: readonly { startedAt: string; endedAt?: string }[]
+  /** `changes` lists each time quorum was lost or regained after the opening. */
+  quorum: { required: number; atOpening?: number; changes: readonly { at: string; present: number; met: boolean }[] }
+  /** `arrivedAt` is the first arrival. `leftAt` is set for people who were gone at the end. */
+  attendance: readonly (Pick<AttendanceRecord, 'participantId' | 'role' | 'alternateFor'> & { arrivedAt: string; leftAt?: string })[]
+  agenda: readonly string[]
+  /** Main motions and points of order, in the order they came up. */
+  business: readonly ({ type: 'motion'; entry: MinutesMotion } | { type: 'pointOfOrder'; point: PointOfOrder })[]
+}
+
+export function draftMinutes(profile: RulesProfile, events: readonly MeetingEvent[]): Minutes {
+  let state = createInitialState(profile)
+  let openedAt: string | undefined
+  let adjournedAt: string | undefined
+  let atOpening: number | undefined
+  const recesses: { startedAt: string; endedAt?: string }[] = []
+  const quorumChanges: { at: string; present: number; met: boolean }[] = []
+  const arrivals = new Map<string, string>()
+  const departures = new Map<string, string>()
+  const proposed = new Map<string, Motion>()
+  const order: ({ motionId: string } | { pointId: string })[] = []
+
+  for (const event of events) {
+    state = reduce(state, event)
+    const at = event.occurredAt
+    switch (event.type) {
+      case 'MeetingOpened': openedAt = at; atOpening = state.quorum.present; break
+      case 'MeetingRecessed': recesses.push({ startedAt: at }); break
+      case 'MeetingResumed': recesses.at(-1)!.endedAt = at; break
+      case 'MeetingAdjourned': adjournedAt = at; break
+      case 'QuorumChanged': if (openedAt) quorumChanges.push({ at, present: event.payload.present, met: event.payload.met }); break
+      case 'ParticipantCheckedIn': {
+        const { participantId } = event.payload.record
+        if (!arrivals.has(participantId)) arrivals.set(participantId, at)
+        break
+      }
+      case 'ParticipantCheckedOut': departures.set(event.payload.participantId, at); break
+      case 'MotionIntroduced':
+      case 'MotionAmended':
+        proposed.set(event.payload.motion.id, event.payload.motion)
+        order.push({ motionId: event.payload.motion.id })
+        break
+      case 'PointOfOrderRaised': order.push({ pointId: event.payload.point.id }); break
+      default: break
+    }
+  }
+
+  const describe = (motionId: string): MinutesMotion => {
+    const motion = state.motions[motionId]!
+    const original = proposed.get(motionId)!.text
+    return {
+      motion,
+      ...(original === motion.text ? {} : { originalText: original }),
+      votes: Object.values(state.votes).filter((vote) => vote.motionId === motionId).map((vote) => vote.method === 'rollCall' ? vote : { ...vote, ballots: {} }),
+      amendments: [...proposed.values()].filter(({ parentId }) => parentId === motionId).map(({ id }) => describe(id)),
+    }
+  }
+  return {
+    ...(openedAt === undefined ? {} : { openedAt }),
+    ...(adjournedAt === undefined ? {} : { adjournedAt }),
+    recesses,
+    quorum: { required: state.quorum.required, ...(atOpening === undefined ? {} : { atOpening }), changes: quorumChanges },
+    attendance: attendance(state, arrivals, departures),
+    agenda: state.agenda.map(({ title }) => title),
+    business: order.flatMap((entry): Minutes['business'] => {
+      if ('pointId' in entry) return [{ type: 'pointOfOrder', point: state.pointsOfOrder[entry.pointId]! }]
+      return proposed.get(entry.motionId)!.parentId === undefined ? [{ type: 'motion', entry: describe(entry.motionId) }] : []
+    }),
+  }
+}
+
+function attendance(state: MeetingState, arrivals: ReadonlyMap<string, string>, departures: ReadonlyMap<string, string>): Minutes['attendance'] {
+  return Object.values(state.attendance).map(({ participantId, role, alternateFor, checkedIn }) => {
+    const leftAt = checkedIn ? undefined : departures.get(participantId)
+    return { participantId, role, ...(alternateFor === undefined ? {} : { alternateFor }), arrivedAt: arrivals.get(participantId)!, ...(leftAt === undefined ? {} : { leftAt }) }
+  })
+}

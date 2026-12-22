@@ -78,6 +78,13 @@ test('holds a meeting with people who join from its link', async ({ browser, bro
     await ana.getByLabel('What should the meeting decide?').fill('Hold a picnic');
     await ana.getByRole('form', { name: 'Make a motion' }).getByRole('button', { name: 'Make a motion' }).click();
     await expect(ben.getByText(/Moved by Ana Ruiz/)).toBeVisible();
+    await expect(ana.getByRole('link', { name: /Draft minutes/ })).toHaveCount(0);
+    const minutesTab = secretary.waitForEvent('popup');
+    await secretary.getByRole('link', { name: /Draft minutes/ }).click();
+    const minutes = (await minutesTab).getByRole('article');
+    await expect(minutes.getByText('Secretary: Eugene')).toBeVisible();
+    await expect(minutes.getByText(/2 voting members were present, and quorum was 2/)).toBeVisible();
+    await expect(minutes.getByText('Moved by Ana Ruiz.')).toBeVisible();
   } finally { await cleanupFixture(meetingUrl.split('/').at(-1)!); }
 });
 

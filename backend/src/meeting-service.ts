@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { canonicalStringify, createInitialState, decide, reduce, type Decision, type MeetingCommand, type MeetingEvent, type MeetingRole, type MeetingState, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
+import { canonicalStringify, createInitialState, decide, draftMinutes, reduce, type Decision, type MeetingCommand, type MeetingEvent, type MeetingRole, type MeetingState, type Minutes, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
 import type { Pool, PoolClient } from 'pg';
 import { withTransaction } from './db.js';
 import { PostgresMeetingStore, type MeetingInfo, type NamedEvent, type StoredMeeting } from './meeting-store.js';
@@ -10,6 +10,9 @@ export interface MeetingPrincipal { actorId: string; role: MeetingRole; session?
 export interface SubmitCommandInput { meetingId: string; commandId: string; expectedVersion: number; command: MeetingCommand }
 /** What a participant's browser starts from. It follows the event stream from `state.version`. */
 export interface MeetingSnapshot { state: MeetingState; profile: RulesProfile; info: MeetingInfo }
+
+/** What a secretary writes the minutes from. `officers` held the role at some point; the journal does not name them. */
+export interface MeetingMinutes { minutes: Minutes; info: MeetingInfo; officers: { participantId: string; role: 'chair' | 'secretary' }[] }
 
 export class MeetingServiceError extends Error {
   constructor(readonly code: 'MEETING_NOT_FOUND' | 'COMMAND_ID_CONFLICT' | 'SESSION_ENDED') { super(code); }
@@ -71,6 +74,13 @@ export class MeetingService {
     // Command history grows with every event and only the server uses it.
     // Names are read after the state, so everyone in it has theirs.
     return { state: { ...state, processedCommands: {} }, profile: meeting.profile, info: await store.findInfo(id) };
+  }
+
+  async minutes(id: string): Promise<MeetingMinutes> {
+    const store = new PostgresMeetingStore(this.pool);
+    const meeting = await store.findMeeting(id);
+    if (!meeting) throw new MeetingServiceError('MEETING_NOT_FOUND');
+    return { minutes: draftMinutes(meeting.profile, await store.loadEvents(id)), info: await store.findInfo(id), officers: await new PostgresSessionStore(this.pool).findOfficers(id) };
   }
 
   /**

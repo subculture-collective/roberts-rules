@@ -268,6 +268,26 @@ describe.skipIf(!databaseUrl)('joining a meeting', () => {
     expect(Number((await pool.query('SELECT count(*) FROM meeting_join_requests WHERE meeting_id=$1', [meetingId])).rows[0].count)).toBe(1);
   });
 
+  it('gives officers the minutes, with the names of the people in them', async () => {
+    const ana = await admitted('Ana Ruiz');
+    expect((await ana.call('GET', '/minutes')).body).toEqual({ error: 'ROLE_FORBIDDEN' });
+    await chair.command({ type: 'OpenMeeting' });
+    const { body } = await secretary.call('GET', '/minutes');
+    expect(body).toMatchObject({
+      minutes: { openedAt: expect.any(String), quorum: { required: 2, atOpening: 1 }, attendance: [{ participantId: await idOf('Ana Ruiz') }] },
+      info: { title: 'December general meeting', names: { 'chair-1': 'Rosa', [await idOf('Ana Ruiz')]: 'Ana Ruiz' } },
+    });
+    expect((body.officers as unknown[])).toHaveLength(2);
+    expect(body.officers).toEqual(expect.arrayContaining([{ participantId: 'chair-1', role: 'chair' }, { participantId: 'secretary-1', role: 'secretary' }]));
+
+    // Long after the meeting, an operator's token still gets the secretary back in for them.
+    await chair.command({ type: 'AdjournMeeting' });
+    const later = new Browser();
+    const enrollmentToken = await issueEnrollment(new PostgresSessionStore(pool), { meetingId, participantId: 'secretary-1', role: 'secretary', ttlMinutes: 10 });
+    expect((await later.call('POST', '/session', { enrollmentToken })).status).toBe(201);
+    expect((await later.call('GET', '/minutes')).body).toMatchObject({ minutes: { adjournedAt: expect.any(String) } });
+  });
+
   it('says when there is no meeting', async () => {
     meetingId = '00000000-0000-4000-8000-000000000099';
     expect(await new Browser().call('GET', '/join')).toEqual({ status: 404, body: { error: 'MEETING_NOT_FOUND' } });

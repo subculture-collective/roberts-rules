@@ -1,4 +1,5 @@
-import type { Decision, MeetingCommand, MeetingRole } from '@subculture/roberts-rules-meeting-domain';
+import type { Decision, MeetingCommand, MeetingRole, Minutes } from '@subculture/roberts-rules-meeting-domain';
+import type { MeetingInfo } from './meeting-client';
 
 export class MeetingActionError extends Error { constructor(readonly code: string) { super(code); } }
 export interface SessionInfo { meetingId: string; actorId: string; role: MeetingRole }
@@ -11,6 +12,7 @@ export interface JoinRequests { open: boolean; waiting: readonly { id: string; n
 export interface NewPerson { name: string; seat: 'delegate' | 'alternate' | 'participant' | 'observer'; alternateFor?: string }
 /** Someone new, who may hold an office too, or someone who already has a place in this meeting. */
 export type Admission = (NewPerson & { office?: 'chair' | 'secretary' | 'teller' | 'parliamentarian' }) | { participantId: string };
+export interface MeetingMinutes { minutes: Minutes; info: MeetingInfo; officers: readonly { participantId: string; role: 'chair' | 'secretary' }[] }
 export type IdentityConfig = { enabled: false } | { enabled: true; foundationBaseUrl: string }
 
 const RETRY_DELAYS_MS = [500, 2_000];
@@ -42,6 +44,7 @@ export class MeetingActionClient {
   async askToJoin(name: string): Promise<void> { await this.json(await this.send('/join', 'POST', { name })); }
 
   // For the chair and the secretary.
+  async minutes(): Promise<MeetingMinutes> { return this.json(await this.send('/minutes', 'GET')); }
   async joinRequests(): Promise<JoinRequests> { return this.json(await this.send('/join-requests', 'GET')); }
   async setDoors(open: boolean): Promise<void> { await this.json(await this.send('/join-requests', 'PUT', { open })); }
   async admit(requestId: string, admit: Admission): Promise<Decision> { return this.json(await this.send(`/join-requests/${requestId}`, 'POST', { admit })); }
