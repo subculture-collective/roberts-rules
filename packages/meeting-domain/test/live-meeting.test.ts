@@ -142,6 +142,40 @@ describe('calling on speakers', () => {
   })
 })
 
+describe('officers who are voting members', () => {
+  const secretary = (command: MeetingCommand) => send('secretary', 'secretary', command)
+  const seat = (participantId: string) => secretary({ type: 'CheckInParticipant', participantId, participantRole: 'delegate' })
+
+  it('keep a member\'s rights and count toward quorum once they are checked in', () => {
+    expect(secretary({ type: 'JoinRecognitionQueue', side: 'pro' })).toMatchObject({ accepted: false, code: 'ROLE_FORBIDDEN' })
+    seat('secretary')
+    expect(state.quorum.present).toBe(6)
+    expect(secretary({ type: 'JoinRecognitionQueue', side: 'pro' }).accepted).toBe(true)
+    chair({ type: 'OpenVote', voteId: 'vote', motionId: 'main', method: 'counted' })
+    expect(secretary({ type: 'CastVote', voteId: 'vote', choice: 'yes' }).accepted).toBe(true)
+  })
+
+  it('let the chair vote, but not debate, make motions or decide a tie after voting', () => {
+    start({ tiePolicy: 'chairDecides' })
+    seat('chair')
+    for (const command of [{ type: 'JoinRecognitionQueue', side: 'pro' }, { type: 'RaisePointOfOrder', pointId: 'p', text: 'x' }] as const) expect(chair(command)).toMatchObject({ accepted: false, code: 'ROLE_FORBIDDEN' })
+    chair({ type: 'OpenVote', voteId: 'vote', motionId: 'main', method: 'counted' })
+    member(1, { type: 'CastVote', voteId: 'vote', choice: 'yes' })
+    expect(chair({ type: 'CastVote', voteId: 'vote', choice: 'no' }).accepted).toBe(true)
+    chair({ type: 'CloseVote', voteId: 'vote' }); chair({ type: 'RecordVoteOutcome', voteId: 'vote' })
+    expect(chair({ type: 'BreakTie', voteId: 'vote', result: 'rejected' })).toMatchObject({ accepted: false, explanation: 'A chair who voted cannot also decide the tie' })
+  })
+})
+
+describe('leaving', () => {
+  it('lets members check themselves out, but nobody else', () => {
+    expect(member(1, { type: 'CheckOutParticipant', participantId: 'member-2' })).toMatchObject({ accepted: false, code: 'ROLE_FORBIDDEN' })
+    expect(member(1, { type: 'CheckOutParticipant', participantId: 'member-1' }).accepted).toBe(true)
+    expect(state.quorum.present).toBe(4)
+    expect(member(1, { type: 'CheckInParticipant', participantId: 'member-1', participantRole: 'delegate' })).toMatchObject({ accepted: false, code: 'ROLE_FORBIDDEN' })
+  })
+})
+
 describe('debate time', () => {
   it('comes from the command, or from the rules profile', () => {
     chair({ type: 'OpenDebate', motionId: 'main' })

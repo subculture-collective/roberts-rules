@@ -19,7 +19,7 @@ let page: ReturnType<typeof render>;
 
 /** The page as one person sees it, with the real rules deciding every command. */
 const view = () => <FloorPage state={state} profile={rules} me={{ actorId: viewer, role: roles[viewer]! }} clockOffset={0} disabled={false} organizationName="Example Chapter"
-  connection="live" onDismiss={() => undefined} onLeave={() => undefined} send={async (command) => as(viewer, command)}/>;
+  connection="live" onDismiss={() => undefined} onLeave={async () => true} send={async (command) => as(viewer, command)}/>;
 function as(actorId: string, command: MeetingCommand): boolean {
   count += 1;
   const decision = decide(rules, state, { id: `c${count}`, expectedVersion: state.version, actorId, role: roles[actorId]!, occurredAt: new Date(Date.now() + count).toISOString(), command });
@@ -138,6 +138,16 @@ describe('FloorPage', () => {
     await press('Check in cam'); expect(state.attendance.alt!.active).toBe(false);
   });
 
+  it('lets a secretary who is a member vote, and a chair vote but not debate', async () => {
+    motion();
+    for (const officer of ['secretary', 'chair']) { look(officer); await press('Count me as a voting member'); expect(button('Count me as a voting member')).toBeNull(); }
+    expect(state.quorum.present).toBe(5);
+    look('secretary'); expect(button('Ask to speak for')).toBeTruthy();
+    look('chair'); expect(button('Ask to speak for')).toBeNull();
+    as('chair', { type: 'OpenVote', voteId: 'v', motionId: 'm', method: 'counted' });
+    expect(button('Cast my vote')).toBeTruthy();
+  });
+
   it('sets the agenda from plain lines and moves through it', async () => {
     open(); look('chair'); await press('Set the agenda'); await fill('Set the agenda', { 'Agenda items': 'Reports\nNew business' });
     await press('Next agenda item');
@@ -152,7 +162,7 @@ describe('FloorPage', () => {
 
   it('keeps what was typed when a command is not accepted, and returns focus when a form closes', async () => {
     open(); viewer = 'ana';
-    page = render(<FloorPage state={state} profile={rules} me={{ actorId: 'ana', role: 'delegate' }} clockOffset={0} disabled={false} organizationName={null} connection="reconnecting" onDismiss={() => undefined} onLeave={() => undefined} send={async () => false}/>);
+    page = render(<FloorPage state={state} profile={rules} me={{ actorId: 'ana', role: 'delegate' }} clockOffset={0} disabled={false} organizationName={null} connection="reconnecting" onDismiss={() => undefined} onLeave={async () => true} send={async () => false}/>);
     expect(screen.getByText(/What you see may be out of date/)).toBeTruthy();
     await press('Make a motion'); await fill('Make a motion', { 'What should the meeting decide?': 'Hold a picnic' });
     expect((screen.getByLabelText('What should the meeting decide?') as HTMLTextAreaElement).value).toBe('Hold a picnic');

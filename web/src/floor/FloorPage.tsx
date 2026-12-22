@@ -1,5 +1,5 @@
 import type { ConnectionStatus } from '../meeting-client';
-import { Button, Notice } from '../ui';
+import { Button, FormAction, Notice } from '../ui';
 import { Agenda } from './Agenda';
 import { Ballot } from './Ballot';
 import { FloorProvider, type FloorInput } from './context';
@@ -12,12 +12,12 @@ import { RunMeeting } from './RunMeeting';
 import { Speakers } from './Speakers';
 
 export function FloorPage({ organizationName, connection, message, onDismiss, onLeave, ...floor }: FloorInput & {
-  organizationName: string | null; connection: ConnectionStatus; message?: string; onDismiss: () => void; onLeave: () => void;
+  organizationName: string | null; connection: ConnectionStatus; message?: string; onDismiss: () => void; onLeave: () => Promise<boolean>;
 }) {
   return <FloorProvider {...floor}><div className="mx-auto max-w-6xl px-4 pb-28 sm:px-6">
-    <header className="flex items-center justify-between gap-3 border-b border-line py-4">
-      <div><h1 className="font-heading text-2xl font-bold">{organizationName ?? 'Meeting'}</h1><p>{phaseLabels[floor.state.phase]}. You are here as: {roleLabels[floor.me.role].toLowerCase()}.</p></div>
-      <Button className="shrink-0" onClick={onLeave}>Leave</Button>
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-4">
+      <div className="min-w-0 flex-1"><h1 className="font-heading text-2xl font-bold">{organizationName ?? 'Meeting'}</h1><p>{phaseLabels[floor.state.phase]}. You are here as: {roleLabels[floor.me.role].toLowerCase()}.</p></div>
+      <FormAction label="Leave" submitLabel="Leave the meeting" note="You will no longer count toward quorum. To come back, you need to be let in again." disabled={false} fields={[]} onSubmit={onLeave}/>
     </header>
     {connection !== 'live' && <div className="mt-4" role="status"><Notice>Reconnecting. What you see may be out of date, and you cannot act until the connection is back.</Notice></div>}
     <main className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">

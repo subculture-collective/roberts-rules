@@ -4,7 +4,7 @@ import { useFloor } from './context';
 import { roleLabels } from './labels';
 
 export function People() {
-  const { state, may, send, disabled, name } = useFloor();
+  const { state, me, may, send, disabled, name } = useFloor();
   const records = Object.values(state.attendance);
   const canManage = may({ type: 'CheckInParticipant', participantId: 'new', participantRole: 'observer' });
   const delegates = records.filter((record) => record.role === 'delegate');
@@ -21,12 +21,14 @@ export function People() {
           <span className="flex flex-wrap gap-2">
             {alternateFor && !record.active && may({ type: 'ActivateAlternate', alternateId: participantId, delegateId: alternateFor })
               && <Button disabled={disabled} onClick={() => void send({ type: 'ActivateAlternate', alternateId: participantId, delegateId: alternateFor })}>Let vote</Button>}
-            {may({ type: 'CheckOutParticipant', participantId }) && <Button disabled={disabled} aria-label={`Check out ${name(participantId)}`} onClick={() => void send({ type: 'CheckOutParticipant', participantId })}>Check out</Button>}
+            {canManage && may({ type: 'CheckOutParticipant', participantId }) && <Button disabled={disabled} aria-label={`Check out ${name(participantId)}`} onClick={() => void send({ type: 'CheckOutParticipant', participantId })}>Check out</Button>}
             {!record.checkedIn && may(back) && <Button disabled={disabled} aria-label={`Check in ${name(participantId)}`} onClick={() => void send(back)}>Check in</Button>}
           </span>
         </li>;
       })}</ul>
     </details>
+    {!state.attendance[me.actorId] && canManage && <div className="space-y-1"><Button disabled={disabled} onClick={() => void send({ type: 'CheckInParticipant', participantId: me.actorId, participantRole: 'delegate' })}>Count me as a voting member</Button>
+      <p className="text-sm text-ink-muted">You will count toward quorum and can vote{me.role === 'chair' ? '. The chair does not make motions or speak in debate' : ', make motions and speak'}.</p></div>}
     {canManage && <FormAction label="Check in someone else" submitLabel="Check in" disabled={disabled} fields={[
       { kind: 'text', name: 'participantId', label: 'Participant ID', hint: 'The ID their enrollment was issued for.' },
       { kind: 'choice', name: 'role', label: 'Role', options: Object.entries(roleLabels).map(([value, label]) => ({ value, label })), value: 'delegate' },
