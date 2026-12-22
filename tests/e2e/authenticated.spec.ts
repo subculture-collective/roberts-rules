@@ -26,7 +26,7 @@ async function enter(browser: Browser, role: keyof DevFixture['enrollments']): P
   await expect(phase(page, 'In session')).toBeVisible();
   return page;
 }
-const phase = (page: Page, name: 'In session' | 'In recess') => page.getByText(new RegExp(`^${name}\\.`));
+const phase = (page: Page, name: 'Not started' | 'In session' | 'In recess') => page.getByText(new RegExp(`^${name}\\.`));
 
 test('rejects an invalid enrollment, restores a valid session on reload, and keeps the token ephemeral', async ({ page }) => {
   await page.goto(fixture.meetingUrl);
@@ -40,6 +40,24 @@ test('rejects an invalid enrollment, restores a valid session on reload, and kee
   expect(await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } }))).toEqual({ local: {}, session: {} });
   await page.reload();
   await expect(page.getByRole('button', { name: 'Recess' })).toBeVisible();
+});
+
+test('lets the chair in by a personal link, once, to a meeting an operator created', async ({ browser }) => {
+  const { stdout } = await execute('pnpm', ['--silent', '--filter', '@subculture/roberts-rules-api', 'meeting:create', '--title', 'December general meeting', '--chair', 'Rosa', '--secretary', 'Eugene', '--quorum', '2'], { cwd: process.cwd(), env: { ...fixtureEnv, APP_ORIGIN: origin } });
+  const link = stdout.match(/^chair \(Rosa\): (\S+)$/m)![1]!;
+  const open = async () => { const context = await browser.newContext(); contexts.push(context); const page = await context.newPage(); await page.goto(link); await page.getByRole('button', { name: 'Enter meeting' }).click(); return page; };
+  try {
+    const chair = await open();
+    await expect(chair.getByRole('heading', { name: 'December general meeting' })).toBeVisible();
+    await expect(phase(chair, 'Not started')).toBeVisible();
+    expect(chair.url()).toBe(link.split('#')[0]);
+    // The same link again, in the same tab: the browser only changes the address, and the person is still signed in.
+    await chair.evaluate((address) => { window.location.href = address; }, link);
+    await chair.getByRole('button', { name: 'Enter meeting' }).click();
+    await expect(phase(chair, 'Not started')).toBeVisible();
+    const stranger = await open();
+    await expect(stranger.getByText('This link was already used, or it expired. Ask for a new one.')).toBeVisible();
+  } finally { await cleanupFixture(link.match(/meetings\/([0-9a-f-]+)/)![1]!); }
 });
 
 test('takes a motion from debate to a recorded vote on every screen', async ({ browser, browserName }, testInfo) => {

@@ -3,24 +3,31 @@ import type { Pool, PoolClient } from 'pg';
 import type { OrganizationInfo } from './organization.js';
 
 export interface StoredMeeting { id: string; profile: RulesProfile; aggregateVersion: number }
+/** What people see on the page about a meeting. The journal holds none of it (ADR 0013). */
+export interface MeetingInfo { title: string | null; organizationName: string | null; names: Readonly<Record<string, string>> }
 export interface StoredCommandDecision { requestHash: string; decision: Decision }
 
 export class PostgresMeetingStore {
   /** Locks and writes need a transaction's client; single reads can use the pool. */
   constructor(private readonly client: Pick<Pool | PoolClient, 'query'>) {}
 
-  async createMeeting(id: string, profile: RulesProfile, organization?: OrganizationInfo): Promise<void> {
-    await this.client.query('INSERT INTO meetings (id, profile, organization_did, organization_name) VALUES ($1, $2::jsonb, $3, $4)',
-      [id, JSON.stringify(profile), organization?.did ?? null, organization?.name ?? null]);
+  async createMeeting(id: string, profile: RulesProfile, about: { title?: string; organization?: OrganizationInfo } = {}): Promise<void> {
+    await this.client.query('INSERT INTO meetings (id, profile, title, organization_did, organization_name) VALUES ($1, $2::jsonb, $3, $4, $5)',
+      [id, JSON.stringify(profile), about.title ?? null, about.organization?.did ?? null, about.organization?.name ?? null]);
   }
 
-  /** The organization stored at creation, or null when the meeting has none or does not exist. */
-  async findOrganization(id: string): Promise<OrganizationInfo | null> {
-    const result = await this.client.query<{ organization_did: string | null; organization_name: string | null }>(
-      'SELECT organization_did, organization_name FROM meetings WHERE id = $1', [id],
+  /** Reads what was stored at creation; never calls the Foundation. */
+  async findInfo(id: string): Promise<MeetingInfo> {
+    const result = await this.client.query<{ title: string | null; organization_name: string | null; names: Record<string, string> | null }>(
+      `SELECT title, organization_name, (SELECT jsonb_object_agg(participant_id, name) FROM meeting_names WHERE meeting_id = id) AS names
+       FROM meetings WHERE id = $1`, [id],
     );
     const row = result.rows[0];
-    return row?.organization_did ? { did: row.organization_did, name: row.organization_name } : null;
+    return { title: row?.title ?? null, organizationName: row?.organization_name ?? null, names: row?.names ?? {} };
+  }
+
+  async setName(id: string, participantId: string, name: string): Promise<void> {
+    await this.client.query('INSERT INTO meeting_names (meeting_id, participant_id, name) VALUES ($1, $2, $3) ON CONFLICT (meeting_id, participant_id) DO UPDATE SET name = excluded.name', [id, participantId, name]);
   }
 
   async findMeeting(id: string): Promise<StoredMeeting | null> { return this.selectMeeting(id, ''); }

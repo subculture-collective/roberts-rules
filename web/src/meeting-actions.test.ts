@@ -7,12 +7,6 @@ const client = (fetcher: unknown, id = () => 'command-1', wait = async () => und
 const proof = { code: 'c'.repeat(43), verifier: 'v'.repeat(43) };
 
 describe('MeetingActionClient', () => {
-  it('reads the stored organization and treats any failure as none', async () => {
-    await expect(client(vi.fn().mockResolvedValue(reply(200, { did: 'did:plc:org', name: 'Example Chapter' }))).organization()).resolves.toEqual({ did: 'did:plc:org', name: 'Example Chapter' });
-    await expect(client(vi.fn().mockResolvedValue(reply(503))).organization()).resolves.toEqual({ did: null, name: null });
-    await expect(client(vi.fn().mockRejectedValue(new Error('offline'))).organization()).resolves.toEqual({ did: null, name: null });
-  });
-
   it('reads and revokes the current session, and reports why there is none', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(reply(200, { meetingId: 'm1', actorId: 'chair-1', role: 'chair' })).mockResolvedValueOnce(reply(204));
     await expect(client(fetcher).current()).resolves.toEqual({ meetingId: 'm1', actorId: 'chair-1', role: 'chair' });

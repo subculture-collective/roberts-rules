@@ -10,6 +10,7 @@
     "test": "vitest run",
     "format": "pnpm --filter @subculture/roberts-rules-meeting-domain build && tsc -p tsconfig.json --noEmit",
     "start": "node dist/index.js",
+    "meeting:create": "tsx src/meeting-create-cli.ts",
     "enrollment:issue": "tsx src/enrollment-cli.ts",
     "dev:fixture": "tsx src/dev-fixture-cli.ts",
     "dev:fixture:cleanup": "tsx src/dev-fixture-cleanup-cli.ts",

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. ADR 0010 changes how long a session lasts. ADR 0013 describes how an operator creates a meeting, and allows a token after the `#` of a personal link.
 
 ## Context
 

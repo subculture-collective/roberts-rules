@@ -11,6 +11,8 @@ const rules: RulesProfile = {
 };
 const roles: Record<string, MeetingRole> = { chair: 'chair', secretary: 'secretary', ana: 'delegate', ben: 'delegate', cam: 'delegate', dee: 'observer' };
 
+const info = { title: null, organizationName: 'Example Chapter', names: {} };
+
 let state: MeetingState;
 let count: number;
 let viewer: string;
@@ -18,7 +20,7 @@ let refused: string[];
 let page: ReturnType<typeof render>;
 
 /** The page as one person sees it, with the real rules deciding every command. */
-const view = () => <FloorPage state={state} profile={rules} me={{ actorId: viewer, role: roles[viewer]! }} clockOffset={0} disabled={false} organizationName="Example Chapter"
+const view = () => <FloorPage state={state} profile={rules} me={{ actorId: viewer, role: roles[viewer]! }} info={info} clockOffset={0} disabled={false}
   connection="live" onDismiss={() => undefined} onLeave={async () => true} send={async (command) => as(viewer, command)}/>;
 function as(actorId: string, command: MeetingCommand): boolean {
   count += 1;
@@ -154,6 +156,17 @@ describe('FloorPage', () => {
     expect(screen.getByText('New business').closest('li')!.getAttribute('aria-current')).toBe('step');
   });
 
+  it('calls the meeting and its people by name', () => {
+    open(); as('ana', { type: 'IntroduceMotion', motionId: 'm', text: 'Hold a picnic' });
+    page = render(<FloorPage state={state} profile={rules} info={{ title: 'December general meeting', organizationName: 'Example Chapter', names: { ana: 'Ana Ruiz' } }} me={{ actorId: 'ben', role: 'delegate' }}
+      clockOffset={0} disabled={false} connection="live" onDismiss={() => undefined} onLeave={async () => true} send={async () => false}/>);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('December general meeting');
+    expect(screen.getByText('Example Chapter')).toBeTruthy();
+    expect(screen.getByText(/Moved by Ana Ruiz/)).toBeTruthy();
+    // Someone without a name, such as a person an operator enrolled, still shows as something.
+    expect(within(screen.getByRole('region', { name: 'People' })).getByText('cam')).toBeTruthy();
+  });
+
   it('says why the meeting cannot act without quorum', async () => {
     open(); as('secretary', { type: 'CheckOutParticipant', participantId: 'ana' }); as('secretary', { type: 'CheckOutParticipant', participantId: 'ben' });
     look('cam'); expect(screen.getByText(/There is no quorum/).textContent).toContain('1 voting members are here and 2 are needed');
@@ -162,7 +175,7 @@ describe('FloorPage', () => {
 
   it('keeps what was typed when a command is not accepted, and returns focus when a form closes', async () => {
     open(); viewer = 'ana';
-    page = render(<FloorPage state={state} profile={rules} me={{ actorId: 'ana', role: 'delegate' }} clockOffset={0} disabled={false} organizationName={null} connection="reconnecting" onDismiss={() => undefined} onLeave={async () => true} send={async () => false}/>);
+    page = render(<FloorPage state={state} profile={rules} me={{ actorId: 'ana', role: 'delegate' }} info={info} clockOffset={0} disabled={false} connection="reconnecting" onDismiss={() => undefined} onLeave={async () => true} send={async () => false}/>);
     expect(screen.getByText(/What you see may be out of date/)).toBeTruthy();
     await press('Make a motion'); await fill('Make a motion', { 'What should the meeting decide?': 'Hold a picnic' });
     expect((screen.getByLabelText('What should the meeting decide?') as HTMLTextAreaElement).value).toBe('Hold a picnic');

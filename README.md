@@ -30,20 +30,19 @@ profiles. It does not bundle or reproduce prose from *Robert's Rules of Order*.
   command validation and access denied by default.
 - **Live floor.** The web app follows the meeting over a resumable WebSocket
   event stream and reloads the full snapshot after a gap.
-- **Enrollment tokens.** An operator issues a short-lived, single-use token for
-  one participant and role. Redeeming it creates a revocable,
-  meeting-scoped session that lasts while the meeting page is in use: it ends
-  after 30 idle minutes and always within 12 hours.
+- **Meeting setup.** An operator creates a meeting with one command and sends
+  the chair and the secretary a personal link each (ADR 0013).
+- **Sessions.** A personal link or an enrollment token works once and creates a
+  revocable, meeting-scoped session. The session lasts while the meeting page is
+  in use: it ends after 30 idle minutes and always within 12 hours.
 - **Sign in with a DSA handle.** While redeeming a token, a participant can link
   their DSA Foundation identity to that seat. Later they can sign in with the
   handle instead of asking for a new token, and get the same session cookie.
   The operator still decides who holds a seat (ADR 0009).
-- **Organization check.** `POST /api/meetings` takes an optional
-  `organizationDid`. The Foundation must know it, or creation fails with
-  `422 ORGANIZATION_UNKNOWN`. The organization's display name is stored with the
-  meeting and shown in the meeting view, so reading a meeting never calls the
-  Foundation. The name is display only: roles and chairs still come from
-  operator enrollment.
+- **Organization name.** A meeting can name the DSA organization it belongs to.
+  The Foundation must know the organization's DID when the meeting is created.
+  Its name is stored then, so reading a meeting never calls the Foundation. The
+  name is for display and gives nobody a role.
 - **Public records (experimental).** AT Protocol lexicons for organization
   identity, rule profiles, meeting manifests and approved aggregate outcomes.
   Rosters, attendance, credentials, deliberation, participation and ballots
@@ -81,6 +80,31 @@ Browser tests run on Chromium, Firefox, WebKit and mobile Safari emulation:
 pnpm test:e2e:install
 pnpm test:e2e
 ```
+
+## Set up a meeting
+
+```sh
+make dev-meeting ARGS='--title "December general meeting" --chair "Rosa" --secretary "Eugene" --quorum 15'
+```
+
+It prints the meeting page and one personal link each for the chair and the
+secretary. Send each link to that person only, in a private message: it is a
+credential, it works once, and it expires after 24 hours (`--link-hours` accepts
+1 to 168). On the packaged stack, use `make pilot-meeting` with the same `ARGS`.
+
+`--quorum` uses the default rules: a majority decides, the chair can ask for two
+thirds, a tie fails, and debate runs 10 minutes with 2 minutes for each speaker.
+For other rules, copy [`deploy/rules.example.json`](deploy/rules.example.json),
+edit it, and pass `--rules <file>` instead. `--rules -` reads it from standard
+input:
+
+```sh
+make pilot-meeting ARGS='--title "Convention" --chair "Rosa" --secretary "Eugene" --rules -' < rules.json
+```
+
+`--organization <did>` names the DSA organization the meeting belongs to.
+
+## Operator commands
 
 Replay a transcript through the simulator:
 
@@ -134,10 +158,9 @@ not touch the dsa-proto stack or the `slate-suite` network.
   (`openssl rand -base64 32`); keep it with the database password, never in the
   database. The link table stores only an HMAC of each DID under this key, so
   changing the key ends every link and members must redeem a new token.
-  The same `FOUNDATION_BASE_URL` drives the organization check above, with a
-  3-second timeout. If it is set and the Foundation cannot answer, creating a
-  meeting with an `organizationDid` fails with `503 FOUNDATION_UNAVAILABLE`
-  rather than accepting an unchecked DID; meetings that already exist are
+  The same `FOUNDATION_BASE_URL` checks `--organization` when a meeting is
+  created, with a 3-second timeout. If it is set and the Foundation cannot
+  answer, the command fails and creates nothing; meetings that already exist are
   unaffected and just show no name while it is down. If it is unset (local
   development and tests), the DID is stored as given with no check and no name.
 - `.env.example`: `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PORT` for the local

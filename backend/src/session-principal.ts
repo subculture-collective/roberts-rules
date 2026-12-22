@@ -25,8 +25,8 @@ export class IdentityInvalidError extends Error { constructor() { super('IDENTIT
 export class SessionPrincipalProvider implements PrincipalProvider {
   constructor(private readonly pool: Pool, private readonly allowedOrigin: string, private readonly identity?: IdentitySignIn, private readonly now: () => number = Date.now) {}
   get identityEnabled(): boolean { return this.identity !== undefined; }
-  async authenticate(request: IncomingMessage, meetingId?: string): Promise<MeetingPrincipal | null> {
-    if (!meetingId || (request.headers.origin && request.headers.origin !== this.allowedOrigin)) return null;
+  async authenticate(request: IncomingMessage, meetingId: string): Promise<MeetingPrincipal | null> {
+    if (request.headers.origin && request.headers.origin !== this.allowedOrigin) return null;
     const token=readSessionToken(request); if(!token)return null;
     const store=new PostgresSessionStore(this.pool);const now=this.now();
     const session=await store.findSession(hash(token),meetingId,new Date(now).toISOString()); if(!session)return null;

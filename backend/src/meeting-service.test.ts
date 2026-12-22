@@ -3,6 +3,7 @@ import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate } from './db.js';
 import { MeetingService } from './meeting-service.js';
+import { PostgresMeetingStore } from './meeting-store.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
@@ -13,7 +14,8 @@ const chair = { actorId: 'chair-1', role: 'chair' as const };
 integration('MeetingService', () => {
   const pool = new Pool({ connectionString: databaseUrl, max: 4 });
   const service = new MeetingService(pool);
-  beforeAll(async () => { await migrate(pool); await pool.query('TRUNCATE command_decisions, meeting_events, meetings CASCADE'); await service.createMeeting(id, profile); });
+  const store = new PostgresMeetingStore(pool);
+  beforeAll(async () => { await migrate(pool); await pool.query('TRUNCATE command_decisions, meeting_events, meetings CASCADE'); await store.createMeeting(id, profile); });
   afterAll(async () => pool.end());
 
   it('decides, stores, and replays an initialized meeting idempotently', async () => {
@@ -45,14 +47,12 @@ integration('MeetingService', () => {
     expect((await service.snapshot(id)).state.version).toBe(2);
   });
 
-  it('stores the organization at creation and reads it back with no Foundation involved', async () => {
-    const orgMeeting = '00000000-0000-4000-8000-000000000021';
-    await service.createMeeting(orgMeeting, profile, { did: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', name: 'Example Chapter' });
-    expect(await service.organization(orgMeeting)).toEqual({ did: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', name: 'Example Chapter' });
-    // The meeting itself keeps working whatever the Foundation does: commands need no organization data.
-    expect((await service.snapshot(orgMeeting)).state.version).toBe(0);
-    expect(await service.organization(id)).toBeNull();
-    await expect(service.organization('00000000-0000-4000-8000-000000000098')).rejects.toMatchObject({ code: 'MEETING_NOT_FOUND' });
+  it('gives what the page shows about a meeting, without asking the Foundation', async () => {
+    const named = '00000000-0000-4000-8000-000000000021';
+    await store.createMeeting(named, profile, { title: 'December general meeting', organization: { did: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', name: 'Example Chapter' } });
+    await store.setName(named, 'chair-1', 'Rosa');
+    expect((await service.snapshot(named)).info).toEqual({ title: 'December general meeting', organizationName: 'Example Chapter', names: { 'chair-1': 'Rosa' } });
+    expect((await service.snapshot(id)).info).toEqual({ title: null, organizationName: null, names: {} });
   });
 
   describe('with a clock and a second reader', () => {
@@ -64,7 +64,7 @@ integration('MeetingService', () => {
       from.submitCommand(principal, { meetingId: other, commandId: `clocked-${sent += 1}`, expectedVersion, command });
 
     it('sets event times itself and never lets them go backwards', async () => {
-      await clocked.createMeeting(other, { ...profile, quorum: { type: 'fixed', minimum: 2 } });
+      await store.createMeeting(other, { ...profile, quorum: { type: 'fixed', minimum: 2 } });
       await submit(clocked, chair, 0, { type: 'InitializeMeeting', meetingId: other });
       clock = '2026-12-22T18:00:00.000Z';
       await submit(clocked, chair, 1, { type: 'CheckInParticipant', participantId: 'member-1', participantRole: 'delegate' });

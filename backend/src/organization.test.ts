@@ -1,6 +1,6 @@
 import { FoundationClientError } from '@dsaslate/foundation-client';
 import { describe, expect, it, vi } from 'vitest';
-import { FoundationOrganizationLookup, OrganizationLookupUnavailableError } from './organization.js';
+import { FoundationOrganizationLookup, OrganizationLookupUnavailableError, requireOrganization } from './organization.js';
 
 const did = 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa';
 const entity = (uri: string, displayName?: string, lifecycle = 'active') => ({ entityUri: uri, lifecycle, ...(displayName ? { profile: { displayName } } : {}) });
@@ -35,5 +35,16 @@ describe('FoundationOrganizationLookup', () => {
   it('gives up after the timeout', async () => {
     const hang = (_params: unknown, options: { signal: AbortSignal }) => new Promise((_resolve, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason)));
     await expect(new FoundationOrganizationLookup({ listEntities: hang } as never, 20).resolve(did)).rejects.toBeInstanceOf(OrganizationLookupUnavailableError);
+  });
+});
+
+describe('requireOrganization', () => {
+  it('takes the name from the Foundation, and refuses a DID it does not know', async () => {
+    await expect(requireOrganization(did, { resolve: async () => ({ did, name: 'Example Chapter' }) })).resolves.toEqual({ did, name: 'Example Chapter' });
+    await expect(requireOrganization(did, { resolve: async () => null })).rejects.toThrow(`The Foundation does not know the organization ${did}`);
+  });
+
+  it('keeps the DID unchecked and unnamed when no Foundation is configured', async () => {
+    await expect(requireOrganization(did)).resolves.toEqual({ did, name: null });
   });
 });

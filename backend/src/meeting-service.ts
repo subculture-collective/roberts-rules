@@ -1,14 +1,13 @@
 import { createHash } from 'node:crypto';
 import { canonicalStringify, createInitialState, decide, reduce, type Decision, type MeetingCommand, type MeetingEvent, type MeetingRole, type MeetingState, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { withTransaction } from './db.js';
-import { PostgresMeetingStore, type StoredMeeting } from './meeting-store.js';
-import type { OrganizationInfo } from './organization.js';
+import { PostgresMeetingStore, type MeetingInfo, type StoredMeeting } from './meeting-store.js';
 
 export interface MeetingPrincipal { actorId: string; role: MeetingRole }
 export interface SubmitCommandInput { meetingId: string; commandId: string; expectedVersion: number; command: MeetingCommand }
 /** What a participant's browser starts from. It follows the event stream from `state.version`. */
-export interface MeetingSnapshot { state: MeetingState; profile: RulesProfile }
+export interface MeetingSnapshot { state: MeetingState; profile: RulesProfile; info: MeetingInfo }
 
 export class MeetingServiceError extends Error {
   constructor(readonly code: 'MEETING_NOT_FOUND' | 'COMMAND_ID_CONFLICT') { super(code); }
@@ -22,36 +21,27 @@ export class MeetingService {
   private readonly projections = new Map<string, Projection>();
   constructor(private readonly pool: Pool, private readonly now: () => Date = () => new Date()) {}
 
-  async createMeeting(id: string, profile: RulesProfile, organization?: OrganizationInfo): Promise<void> {
-    await withTransaction(this.pool, (client) => new PostgresMeetingStore(client).createMeeting(id, profile, organization));
-  }
-
-  /** Reads the stored organization only; never calls the Foundation. */
-  async organization(id: string): Promise<OrganizationInfo | null> {
-    const store = new PostgresMeetingStore(this.pool);
-    const organization = await store.findOrganization(id);
-    if (!organization && !(await store.findMeeting(id))) throw new MeetingServiceError('MEETING_NOT_FOUND');
-    return organization;
-  }
-
   async submitCommand(principal: MeetingPrincipal, input: SubmitCommandInput): Promise<Decision> {
-    return withTransaction(this.pool, async (client) => {
-      const store = new PostgresMeetingStore(client);
-      const meeting = await store.lockMeeting(input.meetingId);
-      if (!meeting) throw new MeetingServiceError('MEETING_NOT_FOUND');
-      const hash = createHash('sha256').update(canonicalStringify({ principal, input })).digest('hex');
-      const stored = await store.findDecision(input.meetingId, input.commandId);
-      if (stored) {
-        if (stored.requestHash !== hash) throw new MeetingServiceError('COMMAND_ID_CONFLICT');
-        return stored.decision;
-      }
-      const { state, last } = await this.project(store, meeting);
-      const decision = decide(meeting.profile, state, { id: input.commandId, expectedVersion: input.expectedVersion,
-        actorId: principal.actorId, role: principal.role, occurredAt: this.stamp(last), command: input.command });
-      if (decision.accepted) await store.appendEvents(input.meetingId, meeting.aggregateVersion, decision.events);
-      await store.storeDecision(input.meetingId, input.commandId, hash, decision);
-      return decision;
-    });
+    return withTransaction(this.pool, (client) => this.submitWithin(client, principal, input));
+  }
+
+  /** Decides a command inside the caller's transaction, for changes that must happen together with it. */
+  async submitWithin(client: PoolClient, principal: MeetingPrincipal, input: SubmitCommandInput): Promise<Decision> {
+    const store = new PostgresMeetingStore(client);
+    const meeting = await store.lockMeeting(input.meetingId);
+    if (!meeting) throw new MeetingServiceError('MEETING_NOT_FOUND');
+    const hash = createHash('sha256').update(canonicalStringify({ principal, input })).digest('hex');
+    const stored = await store.findDecision(input.meetingId, input.commandId);
+    if (stored) {
+      if (stored.requestHash !== hash) throw new MeetingServiceError('COMMAND_ID_CONFLICT');
+      return stored.decision;
+    }
+    const { state, last } = await this.project(store, meeting);
+    const decision = decide(meeting.profile, state, { id: input.commandId, expectedVersion: input.expectedVersion,
+      actorId: principal.actorId, role: principal.role, occurredAt: this.stamp(last), command: input.command });
+    if (decision.accepted) await store.appendEvents(input.meetingId, meeting.aggregateVersion, decision.events);
+    await store.storeDecision(input.meetingId, input.commandId, hash, decision);
+    return decision;
   }
 
   /** The journal after a version the caller already applied, in order. */
@@ -65,7 +55,8 @@ export class MeetingService {
     if (!meeting) throw new MeetingServiceError('MEETING_NOT_FOUND');
     const { state } = await this.project(store, meeting);
     // Command history grows with every event and only the server uses it.
-    return { state: { ...state, processedCommands: {} }, profile: meeting.profile };
+    // Names are read after the state, so everyone in it has theirs.
+    return { state: { ...state, processedCommands: {} }, profile: meeting.profile, info: await store.findInfo(id) };
   }
 
   /**

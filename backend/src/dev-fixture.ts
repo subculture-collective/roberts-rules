@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { withTransaction } from './db.js';
 import { issueEnrollment } from './enrollment-cli.js';
 import { MeetingService } from './meeting-service.js';
+import { PostgresMeetingStore } from './meeting-store.js';
 import { PostgresSessionStore } from './session-store.js';
 
 const configSchema=z.object({DATABASE_URL:z.string().min(1),CONFIRM_DEV_FIXTURE:z.enum(['local-only','packaged-test-only','suite-test-only','staging-only']),DEV_WEB_ORIGIN:z.url().default('http://localhost:5173'),DEV_FIXTURE_OUTPUT:z.string().optional()});
@@ -17,7 +18,7 @@ const roles:{participantId:string;role:MeetingRole}[]=[{participantId:'chair-1',
 export interface DevFixture{meetingId:string;meetingUrl:string;enrollments:Record<string,string>}
 
 export async function createDevFixture(pool:Pool,origin:string,id:()=>string=randomUUID):Promise<DevFixture>{
-  const meetingId=id();const service=new MeetingService(pool);await service.createMeeting(meetingId,profile);
+  const meetingId=id();const service=new MeetingService(pool);await new PostgresMeetingStore(pool).createMeeting(meetingId,profile);
   const submit=async(actorId:string,role:MeetingRole,command:Parameters<typeof service.submitCommand>[1]['command'])=>{const {state}=await service.snapshot(meetingId);const decision=await service.submitCommand({actorId,role},{meetingId,commandId:id(),expectedVersion:state.version,command});if(!decision.accepted)throw new Error(`fixture command rejected: ${decision.code}`);};
   try{
     await submit('administrator-1','administrator',{type:'InitializeMeeting',meetingId});

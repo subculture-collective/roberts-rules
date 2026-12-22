@@ -10,7 +10,7 @@ const meetingPath = /^\/meetings\/([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89a
 
 export function meetingIdFromPath(pathname: string): string | null { return pathname.match(meetingPath)?.[1] ?? null; }
 
-type ActionPort = Pick<MeetingActionClient, 'current' | 'redeem' | 'signIn' | 'identityConfig' | 'organization' | 'revoke' | 'submit'>;
+type ActionPort = Pick<MeetingActionClient, 'current' | 'redeem' | 'signIn' | 'identityConfig' | 'revoke' | 'submit'>;
 type ProjectionPort = Pick<MeetingProjectionClient, 'start' | 'stop' | 'subscribe'>;
 export interface MeetingPageClients { action: ActionPort; projection: ProjectionPort }
 /** The Foundation return settled by main before render, and a way to start a new handoff. */
@@ -44,14 +44,17 @@ function rejection(decision: Extract<Decision, { accepted: false }>): string {
   return decision.code === 'STALE_VERSION' ? 'The meeting moved on before this arrived. Check what is being decided now, then try again.' : `Not accepted: ${decision.explanation}.`;
 }
 
-export function MeetingPage({ meetingId, clients: provided, identity }: { meetingId: string; clients?: MeetingPageClients; identity?: MeetingIdentity }) {
+/** `linkToken` came with a personal link. It is used when the person presses the button, not on opening, so a link preview cannot spend it. */
+export function MeetingPage({ meetingId, clients: provided, identity, linkToken }: { meetingId: string; clients?: MeetingPageClients; identity?: MeetingIdentity; linkToken?: string }) {
   const clients = useMemo(() => provided ?? createClients(meetingId), [meetingId, provided]);
   const [session, setSession] = useState<SessionInfo>();
-  const [checking, setChecking] = useState(true);
+  const [unusedLink, setUnusedLink] = useState(linkToken);
+  const [checking, setChecking] = useState(!linkToken);
   const [message, setMessage] = useState<string>();
   const signedOut = useCallback((reason: string) => { setSession(undefined); setMessage(reason); }, []);
 
   useEffect(() => {
+    if (linkToken) return;
     let current = true;
     const returned = identity?.returned ?? { kind: 'none' };
     const restore = async (): Promise<SessionInfo> => {
@@ -65,31 +68,27 @@ export function MeetingPage({ meetingId, clients: provided, identity }: { meetin
       if (current && !(error instanceof MeetingActionError && error.code === 'AUTHENTICATION_REQUIRED')) setMessage('The meeting could not be reached. Reload the page to try again.');
     }).finally(() => { if (current) setChecking(false); });
     return () => { current = false; };
-  }, [clients, identity]);
+  }, [clients, identity, linkToken]);
 
   if (checking) return <Status title="Opening the meeting"/>;
   return session
     ? <LiveMeeting clients={clients} session={session} onSignedOut={signedOut}/>
-    : <SignIn meetingId={meetingId} action={clients.action} identity={identity} message={message} onMessage={setMessage} onSignedIn={(value) => { setMessage(undefined); setSession(value); }}/>;
+    : <SignIn meetingId={meetingId} action={clients.action} identity={identity} linkToken={unusedLink} message={message} onMessage={setMessage} onSignedIn={(value) => { setMessage(undefined); setUnusedLink(undefined); setSession(value); }}/>;
 }
 
 function LiveMeeting({ clients, session, onSignedOut }: { clients: MeetingPageClients; session: SessionInfo; onSignedOut: (reason: string) => void }) {
   const [projection, setProjection] = useState<Projection>({ status: 'connecting', clockOffset: 0 });
-  const [organizationName, setOrganizationName] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string>();
 
   useEffect(() => {
-    let current = true;
     const unsubscribe = clients.projection.subscribe((value) => { if (value.status === 'ended') onSignedOut(sessionOver); else setProjection(value); });
     void clients.projection.start();
-    // The name is a courtesy. The meeting works without it.
-    clients.action.organization().then((value) => { if (current) setOrganizationName(value.name); }, () => undefined);
-    return () => { current = false; unsubscribe(); clients.projection.stop(); };
+    return () => { unsubscribe(); clients.projection.stop(); };
   }, [clients, onSignedOut]);
 
-  const { state, profile, status, clockOffset } = projection;
-  if (!state || !profile) return <Status title="Connecting to the meeting"/>;
+  const { state, profile, info, status, clockOffset } = projection;
+  if (!state || !profile || !info) return <Status title="Connecting to the meeting"/>;
 
   async function send(command: MeetingCommand): Promise<boolean> {
     setMessage(undefined);
@@ -113,16 +112,17 @@ function LiveMeeting({ clients, session, onSignedOut }: { clients: MeetingPageCl
       return true;
     } catch (error) { setMessage(commandFailure(error)); return false; }
   }
-  return <FloorPage state={state} profile={profile} me={session} clockOffset={clockOffset} disabled={pending || status !== 'live'} send={send}
-    organizationName={organizationName} connection={status} message={message} onDismiss={() => setMessage(undefined)} onLeave={leave}/>;
+  return <FloorPage state={state} profile={profile} info={info} me={session} clockOffset={clockOffset} disabled={pending || status !== 'live'} send={send}
+    connection={status} message={message} onDismiss={() => setMessage(undefined)} onLeave={leave}/>;
 }
 
-function SignIn({ meetingId, action, identity, message, onMessage, onSignedIn }: {
-  meetingId: string; action: ActionPort; identity?: MeetingIdentity; message?: string; onMessage: (message?: string) => void; onSignedIn: (session: SessionInfo) => void;
+function SignIn({ meetingId, action, identity, linkToken, message, onMessage, onSignedIn }: {
+  meetingId: string; action: ActionPort; identity?: MeetingIdentity; linkToken?: string; message?: string; onMessage: (message?: string) => void; onSignedIn: (session: SessionInfo) => void;
 }) {
   const [config, setConfig] = useState<IdentityConfig>({ enabled: false });
   const [pending, setPending] = useState(false);
-  const [token, setToken] = useState('');
+  const [fromLink, setFromLink] = useState(Boolean(linkToken));
+  const [token, setToken] = useState(linkToken ?? '');
   const [linkHandle, setLinkHandle] = useState('');
   const [handle, setHandle] = useState('');
   useEffect(() => {
@@ -142,19 +142,24 @@ function SignIn({ meetingId, action, identity, message, onMessage, onSignedIn }:
     const value = token.trim();
     const link = linkHandle.trim();
     setToken('');
+    setFromLink(false);
     onMessage(undefined);
     if (canUseIdentity && link) return startIdentity(link, value);
     setPending(true);
     try { onSignedIn(await action.redeem(value)); }
-    catch (error) { onMessage(error instanceof MeetingActionError && error.code === 'ENROLLMENT_INVALID' ? 'Enrollment token is invalid or expired.' : commandFailure(error)); }
-    finally { setPending(false); }
+    catch (error) {
+      if (!(error instanceof MeetingActionError && error.code === 'ENROLLMENT_INVALID')) onMessage(commandFailure(error));
+      else if (!fromLink) onMessage('Enrollment token is invalid or expired.');
+      // People open their link again to come back. The token is spent, but this browser may still be signed in.
+      else await action.current().then(onSignedIn, () => onMessage('This link was already used, or it expired. Ask for a new one.'));
+    } finally { setPending(false); }
   }
   const text = { type: 'text', autoComplete: 'username', autoCapitalize: 'none', spellCheck: false, className: controlLook } as const;
   return <main className="mx-auto max-w-lg space-y-6 px-4 py-8">
     <h1 className="font-heading text-3xl font-bold">Enter the meeting</h1>
     {message && <div role="status"><Notice>{message}</Notice></div>}
     <form className="space-y-4" onSubmit={(event) => void enter(event)}>
-      <Field label="Enrollment token" hint="The person running the meeting gives you this. It works once.">{(id) => <input id={id} type="password" autoComplete="off" value={token} onChange={(event) => setToken(event.target.value)} className={controlLook}/>}</Field>
+      {fromLink ? <p>This link is yours alone, and it works once. Press the button to enter on this device.</p> : <Field label="Enrollment token" hint="The person running the meeting gives you this. It works once.">{(id) => <input id={id} type="password" autoComplete="off" value={token} onChange={(event) => setToken(event.target.value)} className={controlLook}/>}</Field>}
       {canUseIdentity && <Field label="DSA handle to link (optional)" hint="Link your handle to this seat so you can sign in again without a new token.">{(id) => <input id={id} {...text} value={linkHandle} onChange={(event) => setLinkHandle(event.target.value)}/>}</Field>}
       <Button type="submit" look="main" disabled={pending || !token.trim()}>{canUseIdentity && linkHandle.trim() ? 'Enter and link handle' : 'Enter meeting'}</Button>
     </form>

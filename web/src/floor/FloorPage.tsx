@@ -11,12 +11,13 @@ import { Question } from './Question';
 import { RunMeeting } from './RunMeeting';
 import { Speakers } from './Speakers';
 
-export function FloorPage({ organizationName, connection, message, onDismiss, onLeave, ...floor }: FloorInput & {
-  organizationName: string | null; connection: ConnectionStatus; message?: string; onDismiss: () => void; onLeave: () => Promise<boolean>;
+export function FloorPage({ connection, message, onDismiss, onLeave, ...floor }: FloorInput & {
+  connection: ConnectionStatus; message?: string; onDismiss: () => void; onLeave: () => Promise<boolean>;
 }) {
+  const { title, organizationName } = floor.info;
   return <FloorProvider {...floor}><div className="mx-auto max-w-6xl px-4 pb-28 sm:px-6">
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-4">
-      <div className="min-w-0 flex-1"><h1 className="font-heading text-2xl font-bold">{organizationName ?? 'Meeting'}</h1><p>{phaseLabels[floor.state.phase]}. You are here as: {roleLabels[floor.me.role].toLowerCase()}.</p></div>
+      <div className="min-w-0 flex-1"><h1 className="font-heading text-2xl font-bold [overflow-wrap:anywhere]">{title ?? organizationName ?? 'Meeting'}</h1>{title && organizationName && <p className="font-bold">{organizationName}</p>}<p>{phaseLabels[floor.state.phase]}. You are here as: {roleLabels[floor.me.role].toLowerCase()}.</p></div>
       <FormAction label="Leave" submitLabel="Leave the meeting" note="You will no longer count toward quorum. To come back, you need to be let in again." disabled={false} fields={[]} onSubmit={onLeave}/>
     </header>
     {connection !== 'live' && <div className="mt-4" role="status"><Notice>Reconnecting. What you see may be out of date, and you cannot act until the connection is back.</Notice></div>}

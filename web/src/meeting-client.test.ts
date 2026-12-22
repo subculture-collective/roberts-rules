@@ -8,6 +8,7 @@ const event = (version: number, type: 'MeetingInitialized' | 'MeetingOpened' | '
   id: `e${version}`, type, aggregateVersion: version, occurredAt: '2026-07-10T20:00:00.000Z', causationId: `c${version}`,
   payload: type === 'MeetingInitialized' ? { meetingId: 'm1', rulesProfileId: 'standard', rulesProfileVersion: 1 } : {},
 }) as MeetingEvent;
+const info = { title: 'December general meeting', organizationName: null, names: { 'chair-1': 'Rosa' } };
 const state = reduce(createInitialState(profile), event(1, 'MeetingInitialized'));
 class FakeSocket implements SocketLike { onopen: (() => void) | null = null; onmessage: ((message: { data: string }) => void) | null = null; onclose: ((event: { code: number }) => void) | null = null; close = vi.fn(); }
 
@@ -17,7 +18,7 @@ let clock: number;
 let seen: Projection[];
 let fetcher: ReturnType<typeof vi.fn>;
 let client: MeetingProjectionClient;
-const snapshot = (status = 200) => ({ ok: status < 400, status, headers: new Headers({ date: new Date(clock + 60_000).toUTCString() }), json: async () => ({ state, profile }) });
+const snapshot = (status = 200) => ({ ok: status < 400, status, headers: new Headers({ date: new Date(clock + 60_000).toUTCString() }), json: async () => ({ state, profile, info }) });
 const deliver = (socket: FakeSocket, value: object) => socket.onmessage?.({ data: JSON.stringify(value) });
 const runScheduled = async () => { for (const next of scheduled.splice(0)) next(); await vi.waitFor(() => undefined); await new Promise((resolve) => { queueMicrotask(() => resolve(undefined)); }); };
 const last = () => seen.at(-1)!;
@@ -37,7 +38,7 @@ describe('MeetingProjectionClient', () => {
     expect(sockets[0]!.url).toBe('ws://localhost:3000/api/meetings/m1/events?after=1');
     sockets[0]!.onopen?.();
     for (let index = 0; index < 2; index += 1) deliver(sockets[0]!, { type: 'event', event: event(2, 'MeetingOpened') });
-    expect(last()).toMatchObject({ status: 'live', state: { version: 2, phase: 'open' }, profile: { id: 'standard' }, clockOffset: 60_000 });
+    expect(last()).toMatchObject({ status: 'live', state: { version: 2, phase: 'open' }, profile: { id: 'standard' }, info, clockOffset: 60_000 });
   });
 
   it('resumes from the last event it applied after a dropped connection', async () => {
