@@ -32,8 +32,8 @@ export type FormField<Name extends string> = { name: Name; label: string; hint?:
 );
 
 /** A button that opens a short form. `onSubmit` says whether it worked; if not, the form keeps what was typed. */
-export function FormAction<Name extends string>({ label, submitLabel = label, fields, disabled, onSubmit }: {
-  label: string; submitLabel?: string; fields: readonly FormField<Name>[]; disabled: boolean; onSubmit: (values: Record<Name, string>) => Promise<boolean>;
+export function FormAction<Name extends string>({ label, submitLabel = label, note, fields, disabled, onSubmit }: {
+  label: string; submitLabel?: string; note?: string; fields: readonly FormField<Name>[]; disabled: boolean; onSubmit: (values: Record<Name, string>) => Promise<boolean>;
 }) {
   const [form, setForm] = useState<'unused' | 'open' | 'closed'>('unused');
   // Closing the form puts keyboard focus back on the button that opened it.
@@ -45,6 +45,7 @@ export function FormAction<Name extends string>({ label, submitLabel = label, fi
     if (await onSubmit(values)) setForm('closed');
   }
   return <form aria-label={label} onSubmit={(event) => void submit(event)} className="w-full space-y-3 rounded border border-line bg-surface p-3">
+    {note && <p>{note}</p>}
     {fields.map((field, index) => <Field key={field.name} label={field.label} hint={field.hint}>{(id) => {
       const shared = { id, name: field.name, defaultValue: field.value, autoFocus: index === 0, className: controlLook };
       if (field.kind === 'choice') return <select {...shared}>{field.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>;

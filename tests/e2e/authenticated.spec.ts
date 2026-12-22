@@ -74,6 +74,7 @@ test('catches up after an offline interval and revokes the session on leaving', 
   await observer.context().setOffline(false);
   await expect(phase(observer, 'In recess')).toBeVisible({ timeout: 15_000 });
   await observer.getByRole('button', { name: 'Leave' }).click();
+  await observer.getByRole('button', { name: 'Leave the meeting' }).click();
   await expect(observer.getByLabel('Enrollment token')).toBeVisible();
   await observer.reload();
   await expect(observer.getByLabel('Enrollment token')).toBeVisible();

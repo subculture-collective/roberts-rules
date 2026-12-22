@@ -15,6 +15,7 @@ Use ADRs for decisions that affect structure, dependencies, operations, security
 - [ADR 0009: Foundation Identity Seat Link](0009-foundation-identity-seat-link.md)
 - [ADR 0010: Sessions Last While In Use](0010-sessions-last-while-in-use.md)
 - [ADR 0011: Conflicts Follow the Floor, and the Server Keeps Time](0011-conflicts-follow-the-floor.md)
+- [ADR 0012: A Seat Decides Who Votes](0012-a-seat-decides-who-votes.md)
 
 Suggested format:
 

@@ -167,7 +167,7 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
       return accept([event(envelope, state.version + 1, 0, 'AgendaAdvanced', { completedItemId: state.agenda[currentIndex]!.id, ...(currentItemId ? { currentItemId } : {}) })])
     }
     case 'JoinRecognitionQueue': {
-      const invalid = validateParticipantFloorOperation(state, envelope)
+      const invalid = validateMemberOperation(state, envelope)
       if (invalid) return invalid
       if (state.recognitionQueues[envelope.command.side].includes(envelope.actorId)) {
         return reject('ALREADY_QUEUED', 'Participant is already in that recognition queue')
@@ -175,7 +175,7 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
       return accept([event(envelope, state.version + 1, 0, 'RecognitionQueueJoined', { side: envelope.command.side, participantId: envelope.actorId })])
     }
     case 'WithdrawRecognitionQueue': {
-      const invalid = validateParticipantFloorOperation(state, envelope)
+      const invalid = validateMemberOperation(state, envelope)
       if (invalid) return invalid
       if (!state.recognitionQueues[envelope.command.side].includes(envelope.actorId)) {
         return reject('INVALID_COMMAND', 'Participant is not in that recognition queue')
@@ -205,7 +205,7 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
       return accept([event(envelope, state.version + 1, 0, 'SpeakerRecognized', { speaker: { participantId, side, recognizedAt: envelope.occurredAt } })])
     }
     case 'IntroduceMotion': {
-      const invalid = validateParticipantFloorOperation(state, envelope, false)
+      const invalid = validateMemberOperation(state, envelope, false)
       if (invalid) return invalid
       if (state.motionStack.length > 0) {
         return reject('ACTIVE_QUESTION_EXISTS', 'Only one authoritative floor question is allowed')
@@ -216,7 +216,7 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
       return accept([event(envelope, state.version + 1, 0, 'MotionIntroduced', { motion: { id: motionId, text, moverId: envelope.actorId, status: 'pendingSecond' } })])
     }
     case 'SecondMotion': {
-      const invalid = validateParticipantFloorOperation(state, envelope)
+      const invalid = validateMemberOperation(state, envelope)
       if (invalid) return invalid
       const motion = own(state.motions, envelope.command.motionId.trim())
       if (!motion || motion.id !== state.motionStack.at(-1) || motion.status !== 'pendingSecond') {
@@ -226,7 +226,7 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
       return accept([event(envelope, state.version + 1, 0, 'MotionSeconded', { motionId: motion.id, seconderId: envelope.actorId })])
     }
     case 'AmendMotion': {
-      const invalid = validateParticipantFloorOperation(state, envelope)
+      const invalid = validateMemberOperation(state, envelope)
       if (invalid) return invalid
       const parent = own(state.motions, envelope.command.parentId.trim())
       if (!parent || parent.id !== state.motionStack.at(-1) || parent.status !== 'active') {
@@ -243,7 +243,7 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
       return accept([event(envelope, state.version + 1, 0, 'MotionAmended', { motion: { id: motionId, text, moverId: envelope.actorId, parentId: parent.id, ...(replacementText ? { replacementText } : {}), status: 'pendingSecond' } })])
     }
     case 'WithdrawMotion': {
-      const invalid = validateFloorOperation(state, envelope, ['chair', 'delegate', 'alternate'])
+      const invalid = validateFloorOperation(state, envelope)
       if (invalid) return invalid
       const motion = currentMotion(state, envelope.command.motionId.trim())
       if (!motion) return reject('NO_ACTIVE_QUESTION', 'Named motion is not current')
@@ -321,7 +321,7 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
       })])
     }
     case 'RaisePointOfOrder': {
-      const invalid = validateParticipantFloorOperation(state, envelope)
+      const invalid = validateMemberOperation(state, envelope)
       if (invalid) return invalid
       if (Object.values(state.pointsOfOrder).some((point) => point.status === 'pending')) {
         return reject('INVALID_COMMAND', 'Only one point of order may be pending')
@@ -345,7 +345,7 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
       return accept([event(envelope, state.version + 1, 0, 'PointOfOrderRuled', { pointId: point.id, ruling: envelope.command.ruling, reason, ruledAt: envelope.occurredAt, rulerId: envelope.actorId })])
     }
     case 'AppealRuling': {
-      const invalid = validateParticipantFloorOperation(state, envelope)
+      const invalid = validateMemberOperation(state, envelope)
       if (invalid) return invalid
       const point = own(state.pointsOfOrder, envelope.command.pointId.trim())
       const appealId = envelope.command.appealId.trim()
@@ -389,7 +389,7 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
       return accept([event(envelope, state.version + 1, 0, 'VoteOpened', { vote: { id: voteId, motionId: motion.id, method, visibility: 'nonSecretSimulator', rule: { rulesProfileId: profile.id, rulesProfileVersion: profile.version, threshold: { ...threshold }, ...(thresholdName === undefined ? {} : { thresholdName }), tiePolicy: profile.tiePolicy }, ...(weights ? { weights } : {}), ...(optionIds ? { optionIds } : {}), status: 'open', openedAt: envelope.occurredAt, ballots: {} } })])
     }
     case 'CastVote': {
-      const invalid = validateParticipantFloorOperation(state, envelope)
+      const invalid = validateMemberOperation(state, envelope)
       if (invalid) return invalid
       const vote = own(state.votes, envelope.command.voteId.trim())
       if (!vote || vote.status !== 'open' || vote.motionId !== activeMotion(state)?.id) return reject('INVALID_COMMAND', 'Named vote is not open for the current question')
@@ -441,6 +441,7 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
       if (invalid) return invalid
       const vote = own(state.votes, envelope.command.voteId.trim())
       if (!vote || vote !== binaryVote(state, activeMotion(state)?.id) || vote.result !== 'tied') return reject('INVALID_COMMAND', 'Named vote is not a tied vote on the current question')
+      if (own<unknown>(vote.ballots, envelope.actorId) !== undefined) return reject('INVALID_COMMAND', 'A chair who voted cannot also decide the tie')
       return accept([event(envelope, state.version + 1, 0, 'TieBroken', { voteId: vote.id, tieBreak: { result: envelope.command.result, decidedAt: envelope.occurredAt, deciderId: envelope.actorId } })])
     }
     case 'ApplyChairCorrection': {
@@ -487,20 +488,19 @@ function binaryVote(state: MeetingState, motionId: string | undefined) {
   return Object.values(state.votes).find((vote) => vote.motionId === motionId && vote.method !== 'plurality' && vote.method !== 'rankedChoice')
 }
 
-function validateFloorOperation(state: MeetingState, envelope: CommandEnvelope, roles: readonly CommandEnvelope['role'][]): Decision | undefined {
-  if (!hasRole(envelope, roles)) return reject('ROLE_FORBIDDEN', 'Actor role is not permitted for this floor operation')
+function validateFloorOperation(state: MeetingState, envelope: CommandEnvelope, roles?: readonly CommandEnvelope['role'][]): Decision | undefined {
+  if (roles && !hasRole(envelope, roles)) return reject('ROLE_FORBIDDEN', 'Actor role is not permitted for this floor operation')
   if (state.phase !== 'open') return reject('INVALID_PHASE', 'Meeting must be open')
   if (!state.quorum.met) return reject('QUORUM_REQUIRED', 'Quorum is required')
   return undefined
 }
 
-function validateParticipantFloorOperation(state: MeetingState, envelope: CommandEnvelope, requireQuestion = true): Decision | undefined {
-  const invalid = validateFloorOperation(state, envelope, ['delegate', 'alternate'])
+/** The seat decides what a member may do, not the office: a secretary who is a voting member keeps a member's rights (ADR 0012). */
+function validateMemberOperation(state: MeetingState, envelope: CommandEnvelope, requireQuestion = true): Decision | undefined {
+  if (!own(state.attendance, envelope.actorId)?.active) return reject('ROLE_FORBIDDEN', 'Only a checked-in voting member may do this')
+  if (envelope.role === 'chair' && envelope.command.type !== 'CastVote') return reject('ROLE_FORBIDDEN', 'The chair may vote but does not take part in debate')
+  const invalid = validateFloorOperation(state, envelope)
   if (invalid) return invalid
-  const record = own(state.attendance, envelope.actorId)
-  if (!record?.checkedIn || !record.active || record.role !== envelope.role) {
-    return reject('ROLE_FORBIDDEN', 'Actor must occupy an active checked-in representative seat')
-  }
   if (requireQuestion && !activeMotion(state)) return reject('NO_ACTIVE_QUESTION', 'An active floor question is required')
   return undefined
 }
@@ -620,7 +620,8 @@ function hasUnresolvedProcedure(state: MeetingState, motionId: string): boolean 
 }
 
 function validateAttendanceCommand(state: MeetingState, envelope: CommandEnvelope): Decision | undefined {
-  if (!hasRole(envelope, ['chair', 'secretary', 'technicalOperator'])) {
+  const leaving = envelope.command.type === 'CheckOutParticipant' && envelope.command.participantId === envelope.actorId
+  if (!leaving && !hasRole(envelope, ['chair', 'secretary', 'technicalOperator'])) {
     return reject('ROLE_FORBIDDEN', 'Only the chair, secretary, or technical operator may manage attendance')
   }
   if (state.phase === 'uninitialized' || state.phase === 'adjourned') {

@@ -104,12 +104,17 @@ function LiveMeeting({ clients, session, onSignedOut }: { clients: MeetingPageCl
       return false;
     } finally { setPending(false); }
   }
-  async function leave() {
-    try { await clients.action.revoke(); onSignedOut('You left the meeting.'); }
-    catch (error) { setMessage(commandFailure(error)); }
+  async function leave(): Promise<boolean> {
+    try {
+      // Leaving matters more than the attendance record, so a refused check-out does not stop it.
+      if (state!.attendance[session.actorId]?.checkedIn) await clients.action.submit({ type: 'CheckOutParticipant', participantId: session.actorId }, state!.version);
+      await clients.action.revoke();
+      onSignedOut('You left the meeting.');
+      return true;
+    } catch (error) { setMessage(commandFailure(error)); return false; }
   }
   return <FloorPage state={state} profile={profile} me={session} clockOffset={clockOffset} disabled={pending || status !== 'live'} send={send}
-    organizationName={organizationName} connection={status} message={message} onDismiss={() => setMessage(undefined)} onLeave={() => void leave()}/>;
+    organizationName={organizationName} connection={status} message={message} onDismiss={() => setMessage(undefined)} onLeave={leave}/>;
 }
 
 function SignIn({ meetingId, action, identity, message, onMessage, onSignedIn }: {

@@ -63,7 +63,7 @@ describe('MeetingPage', () => {
     const input=await screen.findByLabelText('Enrollment token') as HTMLInputElement;
     fireEvent.change(input,{target:{value:'single-use-secret-token'}});fireEvent.submit(input.closest('form')!);
     await screen.findByText(/In session/);expect(input.value).toBe('');
-    await act(async()=>screen.getByRole('button',{name:'Leave'}).click());
+    await act(async()=>screen.getByRole('button',{name:'Leave'}).click());await act(async()=>screen.getByRole('button',{name:'Leave the meeting'}).click());
     await waitFor(()=>expect(screen.getByLabelText('Enrollment token')).toBeTruthy());
     expect(value.action.revoke).toHaveBeenCalledOnce();expect(value.projection.stop).toHaveBeenCalled();
   });
@@ -128,5 +128,14 @@ describe('MeetingPage', () => {
     await recess(); expect(screen.getByText(/The meeting moved on before this arrived/)).toBeTruthy();
     await recess(); expect(screen.getByText(/This did not reach the server/)).toBeTruthy();
     await recess(); await screen.findByText(/Your access to this meeting ended/);
+  });
+
+  it('checks a member out when they leave', async () => {
+    const value = clients(async () => ({ meetingId, actorId: 'ana', role: 'delegate' }));
+    value.projection.subscribe = (next) => { next({ status: 'live', profile, clockOffset: 0, state: { ...state, attendance: { ana: { participantId: 'ana', role: 'delegate', checkedIn: true, active: true } } } }); return () => undefined; };
+    render(<MeetingPage meetingId={meetingId} clients={value}/>);
+    for (const name of ['Leave', 'Leave the meeting']) { const button = await screen.findByRole('button', { name }); await act(async () => button.click()); }
+    expect(value.action.submit).toHaveBeenCalledWith({ type: 'CheckOutParticipant', participantId: 'ana' }, 2);
+    expect(value.action.revoke).toHaveBeenCalledOnce();
   });
 });

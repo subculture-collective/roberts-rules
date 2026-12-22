@@ -51,7 +51,7 @@ export function RunMeeting() {
     question && me.role === 'chair' && may({ type: 'WithdrawMotion', motionId, reason: 'new' })
       && <FormAction key="withdraw" label="Remove the motion" disabled={disabled} fields={[{ kind: 'text', name: 'reason', label: 'Reason', value: question.status === 'pendingSecond' ? 'No second' : '' }]} onSubmit={({ reason }) => send({ type: 'WithdrawMotion', motionId, reason })}/>,
     act('Recess', { type: 'RecessMeeting' }),
-    may({ type: 'AdjournMeeting' }) && <FormAction key="adjourn" label="Adjourn" submitLabel="End the meeting for everyone" disabled={disabled} fields={[]} onSubmit={() => send({ type: 'AdjournMeeting' })}/>,
+    may({ type: 'AdjournMeeting' }) && <FormAction key="adjourn" label="Adjourn" submitLabel="End the meeting for everyone" note="An adjourned meeting cannot be opened again." disabled={disabled} fields={[]} onSubmit={() => send({ type: 'AdjournMeeting' })}/>,
   ].filter(Boolean);
   if (actions.length === 0) return null;
   return <Panel title="Run the meeting" tone="strong"><div className="flex flex-wrap gap-2">{actions}</div></Panel>;
