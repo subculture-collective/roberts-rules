@@ -119,6 +119,29 @@ describe('deciding a motion', () => {
   })
 })
 
+describe('calling on speakers', () => {
+  it('gives the floor to a queued member and takes them out of the queue', () => {
+    member(3, { type: 'JoinRecognitionQueue', side: 'pro' })
+    member(4, { type: 'JoinRecognitionQueue', side: 'pro' })
+    const seen = state.version
+    expect(member(4, { type: 'RecognizeSpeaker', side: 'pro', participantId: 'member-4' })).toMatchObject({ accepted: false, code: 'ROLE_FORBIDDEN' })
+    expect(chair({ type: 'RecognizeSpeaker', side: 'con', participantId: 'member-4' }).accepted).toBe(false)
+    expect(chair({ type: 'RecognizeSpeaker', side: 'pro', participantId: 'member-4' }, seen).accepted).toBe(true)
+    expect(state).toMatchObject({ speaker: { participantId: 'member-4', side: 'pro' }, recognitionQueues: { pro: ['member-3'] } })
+    expect(chair({ type: 'RecognizeSpeaker', side: 'pro', participantId: 'member-4' }, seen).accepted).toBe(false)
+    // Calling on someone does not interrupt a member who was about to join the queue.
+    expect(member(5, { type: 'JoinRecognitionQueue', side: 'con' }, seen).accepted).toBe(true)
+  })
+
+  it('ends the turn when the question changes, debate closes or voting starts', () => {
+    const speak = () => { member(3, { type: 'JoinRecognitionQueue', side: 'pro' }); chair({ type: 'RecognizeSpeaker', side: 'pro', participantId: 'member-3' }); expect(state.speaker).not.toBeNull() }
+    chair({ type: 'OpenDebate', motionId: 'main' })
+    speak(); chair({ type: 'CloseDebate', motionId: 'main', reason: 'No more speakers' }); expect(state.speaker).toBeNull()
+    speak(); chair({ type: 'OpenVote', voteId: 'vote', motionId: 'main', method: 'counted' }); expect(state.speaker).toBeNull()
+    start(); speak(); member(2, { type: 'AmendMotion', motionId: 'amendment', parentId: 'main', text: 'Add music' }); expect(state.speaker).toBeNull()
+  })
+})
+
 describe('debate time', () => {
   it('comes from the command, or from the rules profile', () => {
     chair({ type: 'OpenDebate', motionId: 'main' })

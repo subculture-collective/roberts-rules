@@ -1,10 +1,59 @@
-import { describe,expect,it,vi } from 'vitest';import { MeetingActionClient } from './meeting-actions';
-describe('MeetingActionClient',()=>{
-  it('reads the stored organization and treats any failure as none',async()=>{const ok=new MeetingActionClient('','m1',vi.fn(),vi.fn().mockResolvedValue({ok:true,json:async()=>({did:'did:plc:org',name:'Example Chapter'})}) as never);await expect(ok.organization()).resolves.toEqual({did:'did:plc:org',name:'Example Chapter'});const refused=new MeetingActionClient('','m1',vi.fn(),vi.fn().mockResolvedValue({ok:false,status:503}) as never);await expect(refused.organization()).resolves.toEqual({did:null,name:null});const offline=new MeetingActionClient('','m1',vi.fn(),vi.fn().mockRejectedValue(new Error('offline')) as never);await expect(offline.organization()).resolves.toEqual({did:null,name:null})});
-  it('discovers and revokes the current meeting session',async()=>{const fetcher=vi.fn().mockResolvedValueOnce({ok:true,json:async()=>({meetingId:'m1',actorId:'chair-1',role:'chair'})}).mockResolvedValueOnce({ok:true});const client=new MeetingActionClient('','m1',vi.fn(),fetcher as never);await expect(client.current()).resolves.toEqual({meetingId:'m1',actorId:'chair-1',role:'chair'});await client.revoke();expect(fetcher.mock.calls.map((call)=>call[1])).toEqual([{credentials:'include'},{method:'DELETE',credentials:'include'}]);});
-  it('reports a stable authentication error when no current session exists',async()=>{const fetcher=vi.fn().mockResolvedValue({ok:false,status:401,json:async()=>({error:'AUTHENTICATION_REQUIRED'})});const client=new MeetingActionClient('','m1',vi.fn(),fetcher as never);await expect(client.current()).rejects.toMatchObject({code:'AUTHENTICATION_REQUIRED'});});
-  it('redeems enrollment with cookie credentials without exposing token in URL',async()=>{const fetcher=vi.fn().mockResolvedValue({ok:true,json:async()=>({actorId:'d1',role:'delegate',expiresAt:'later'})});const client=new MeetingActionClient('http://api','m1',vi.fn(),fetcher as never);await client.redeem('secret');expect(fetcher.mock.calls[0]?.[0]).not.toContain('secret');expect(fetcher.mock.calls[0]?.[1]).toMatchObject({method:'POST',credentials:'include'});});
-  it('submits a fresh command ID and refreshes after stale rejection',async()=>{const refresh=vi.fn();const fetcher=vi.fn().mockResolvedValue({ok:true,json:async()=>({accepted:false,code:'STALE_VERSION',explanation:'stale'})});const client=new MeetingActionClient('http://api','m1',refresh,fetcher as never,()=> 'command-1');const states:string[]=[];client.subscribe((state)=>states.push(state.status));const result=await client.submit({type:'OpenMeeting'},3);expect(result).toMatchObject({code:'STALE_VERSION'});expect(JSON.parse(fetcher.mock.calls[0]?.[1]?.body as string)).toEqual({commandId:'command-1',expectedVersion:3,command:{type:'OpenMeeting'}});expect(refresh).toHaveBeenCalledOnce();expect(states).toEqual(['idle','pending','idle']);});
-  it('sends identity proofs in the body only, with or without a token',async()=>{const proof={code:'c'.repeat(43),verifier:'v'.repeat(43)};const fetcher=vi.fn().mockResolvedValue({ok:true,json:async()=>({actorId:'d1',role:'delegate',expiresAt:'later'})});const client=new MeetingActionClient('','m1',vi.fn(),fetcher as never);await client.redeem('secret',proof);await client.signIn(proof);expect(fetcher.mock.calls.map((call)=>JSON.parse(call[1].body))).toEqual([{enrollmentToken:'secret',identityProof:proof},{identityProof:proof}]);for(const call of fetcher.mock.calls)expect(call[0]).toBe('/api/meetings/m1/session');});
-  it('reports IDENTITY_INVALID and treats an unreadable identity config as off',async()=>{const refused=new MeetingActionClient('','m1',vi.fn(),vi.fn().mockResolvedValue({ok:false,status:401,json:async()=>({error:'IDENTITY_INVALID'})}) as never);await expect(refused.signIn({code:'c',verifier:'v'})).rejects.toMatchObject({code:'IDENTITY_INVALID'});const odd=new MeetingActionClient('','m1',vi.fn(),vi.fn().mockResolvedValue({ok:true,json:async()=>({enabled:true})}) as never);await expect(odd.identityConfig()).resolves.toEqual({enabled:false});const on=new MeetingActionClient('','m1',vi.fn(),vi.fn().mockResolvedValue({ok:true,json:async()=>({enabled:true,foundationBaseUrl:'https://f.example'})}) as never);await expect(on.identityConfig()).resolves.toEqual({enabled:true,foundationBaseUrl:'https://f.example'});});
+import { describe, expect, it, vi } from 'vitest';
+import { MeetingActionClient } from './meeting-actions';
+
+const reply = (status: number, body?: unknown) => ({ ok: status < 400, status, json: async () => { if (body === undefined) throw new Error('empty'); return body; } });
+const bodies = (fetcher: ReturnType<typeof vi.fn>) => fetcher.mock.calls.map((call) => JSON.parse(call[1].body as string) as Record<string, unknown>);
+const client = (fetcher: unknown, id = () => 'command-1', wait = async () => undefined) => new MeetingActionClient('', 'm1', fetcher as never, id, wait);
+const proof = { code: 'c'.repeat(43), verifier: 'v'.repeat(43) };
+
+describe('MeetingActionClient', () => {
+  it('reads the stored organization and treats any failure as none', async () => {
+    await expect(client(vi.fn().mockResolvedValue(reply(200, { did: 'did:plc:org', name: 'Example Chapter' }))).organization()).resolves.toEqual({ did: 'did:plc:org', name: 'Example Chapter' });
+    await expect(client(vi.fn().mockResolvedValue(reply(503))).organization()).resolves.toEqual({ did: null, name: null });
+    await expect(client(vi.fn().mockRejectedValue(new Error('offline'))).organization()).resolves.toEqual({ did: null, name: null });
+  });
+
+  it('reads and revokes the current session, and reports why there is none', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(reply(200, { meetingId: 'm1', actorId: 'chair-1', role: 'chair' })).mockResolvedValueOnce(reply(204));
+    await expect(client(fetcher).current()).resolves.toEqual({ meetingId: 'm1', actorId: 'chair-1', role: 'chair' });
+    await client(fetcher).revoke();
+    expect(fetcher.mock.calls.map((call) => call[1])).toEqual([{ method: 'GET', credentials: 'include' }, { method: 'DELETE', credentials: 'include' }]);
+    await expect(client(vi.fn().mockResolvedValue(reply(401, { error: 'AUTHENTICATION_REQUIRED' }))).current()).rejects.toMatchObject({ code: 'AUTHENTICATION_REQUIRED' });
+  });
+
+  it('sends tokens and identity proofs in the body only', async () => {
+    const fetcher = vi.fn().mockResolvedValue(reply(201, { actorId: 'd1', role: 'delegate' }));
+    await client(fetcher).redeem('secret'); await client(fetcher).redeem('secret', proof); await client(fetcher).signIn(proof);
+    expect(bodies(fetcher)).toEqual([{ enrollmentToken: 'secret' }, { enrollmentToken: 'secret', identityProof: proof }, { identityProof: proof }]);
+    for (const call of fetcher.mock.calls) { expect(call[0]).toBe('/api/meetings/m1/session'); expect(call[1]).toMatchObject({ method: 'POST', credentials: 'include' }); }
+    await expect(client(vi.fn().mockResolvedValue(reply(401, { error: 'IDENTITY_INVALID' }))).signIn(proof)).rejects.toMatchObject({ code: 'IDENTITY_INVALID' });
+  });
+
+  it('treats an unreadable identity config as off', async () => {
+    await expect(client(vi.fn().mockResolvedValue(reply(200, { enabled: true }))).identityConfig()).resolves.toEqual({ enabled: false });
+    await expect(client(vi.fn().mockResolvedValue(reply(200, { enabled: true, foundationBaseUrl: 'https://f.example' }))).identityConfig()).resolves.toEqual({ enabled: true, foundationBaseUrl: 'https://f.example' });
+  });
+
+  it('returns the decision, accepted or not', async () => {
+    const decision = { accepted: false, code: 'STALE_VERSION', explanation: 'stale' };
+    const fetcher = vi.fn().mockResolvedValue(reply(200, decision));
+    await expect(client(fetcher).submit({ type: 'OpenMeeting' }, 3)).resolves.toEqual(decision);
+    expect(bodies(fetcher)).toEqual([{ commandId: 'command-1', expectedVersion: 3, command: { type: 'OpenMeeting' } }]);
+  });
+
+  it('repeats a command with the same ID after a lost connection or a server failure', async () => {
+    let next = 0;
+    const fetcher = vi.fn().mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce(reply(503)).mockResolvedValueOnce(reply(200, { accepted: true, events: [] }));
+    await expect(client(fetcher, () => `command-${next += 1}`).submit({ type: 'OpenMeeting' }, 3)).resolves.toMatchObject({ accepted: true });
+    expect(new Set(bodies(fetcher).map((body) => body.commandId))).toEqual(new Set(['command-1']));
+  });
+
+  it('gives up after three tries, and does not repeat a refusal', async () => {
+    const offline = vi.fn().mockRejectedValue(new TypeError('offline'));
+    await expect(client(offline).submit({ type: 'OpenMeeting' }, 3)).rejects.toThrow('offline');
+    expect(offline).toHaveBeenCalledTimes(3);
+    const refused = vi.fn().mockResolvedValue(reply(401, { error: 'AUTHENTICATION_REQUIRED' }));
+    await expect(client(refused).submit({ type: 'OpenMeeting' }, 3)).rejects.toMatchObject({ code: 'AUTHENTICATION_REQUIRED' });
+    expect(refused).toHaveBeenCalledOnce();
+  });
 });

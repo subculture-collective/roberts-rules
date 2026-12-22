@@ -74,6 +74,8 @@ export class MeetingEventStream {
   private async beat(client: ClientState): Promise<void> {
     if (!client.alive) { client.socket.terminate(); return; }
     client.alive = false; client.socket.ping();
+    // Browsers cannot see a ping, so they need a message to tell a quiet meeting from a dead connection.
+    client.socket.send(JSON.stringify({ type: 'heartbeat' }));
     try { if (!(await this.principals.authenticate(client.request, client.meetingId))) client.socket.close(SESSION_ENDED, 'session-ended'); }
     catch (error) { logFailure('stream_session_check_failed', error); }
   }

@@ -41,6 +41,7 @@ export type {
   RejectedDecision,
   RejectionCode,
   RulesProfile,
+  Speaker,
   VoteOutcome,
   VoteMethod,
   VoteResult,

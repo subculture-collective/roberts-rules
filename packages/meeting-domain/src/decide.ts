@@ -197,6 +197,13 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
       }
       return accept([event(envelope, state.version + 1, 0, 'RecognitionQueueReordered', { side: envelope.command.side, participantIds: proposed })])
     }
+    case 'RecognizeSpeaker': {
+      const invalid = validateFloorOperation(state, envelope, ['chair'])
+      if (invalid) return invalid
+      const { side, participantId } = envelope.command
+      if (!state.recognitionQueues[side].includes(participantId)) return reject('INVALID_COMMAND', 'Participant is not in that recognition queue')
+      return accept([event(envelope, state.version + 1, 0, 'SpeakerRecognized', { speaker: { participantId, side, recognizedAt: envelope.occurredAt } })])
+    }
     case 'IntroduceMotion': {
       const invalid = validateParticipantFloorOperation(state, envelope, false)
       if (invalid) return invalid
@@ -536,7 +543,7 @@ function parseIso(value: string): number | undefined {
 }
 
 function isNewProceduralCommand(type: MeetingCommand['type']): boolean {
-  return ['OpenDebate', 'CloseDebate', 'RaisePointOfOrder', 'RuleOnPointOfOrder', 'AppealRuling', 'RecordAppealOutcome', 'OpenVote', 'CastVote', 'CloseVote', 'RecordVoteOutcome', 'BreakTie', 'ApplyChairCorrection'].includes(type)
+  return ['RecognizeSpeaker', 'OpenDebate', 'CloseDebate', 'RaisePointOfOrder', 'RuleOnPointOfOrder', 'AppealRuling', 'RecordAppealOutcome', 'OpenVote', 'CastVote', 'CloseVote', 'RecordVoteOutcome', 'BreakTie', 'ApplyChairCorrection'].includes(type)
 }
 
 function findProcessedEvent(state: MeetingState, eventId: string): MeetingEvent | undefined {

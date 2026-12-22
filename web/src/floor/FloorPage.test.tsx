@@ -1,0 +1,161 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createInitialState, decide, reduce, type MeetingCommand, type MeetingRole, type MeetingState, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { FloorPage } from './FloorPage';
+
+const rules: RulesProfile = {
+  id: 'chapter', version: 1, quorum: { type: 'fixed', minimum: 2 }, debate: { defaultDurationSeconds: 600, speakerSeconds: 120 },
+  voteMethods: ['counted', 'rollCall', 'weighted', 'plurality', 'rankedChoice'], motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' },
+  thresholds: { twoThirds: { numerator: 2, denominator: 3, basis: 'votesCast' } }, tiePolicy: 'chairDecides', overrides: { quorumIndependentActions: [] },
+};
+const roles: Record<string, MeetingRole> = { chair: 'chair', secretary: 'secretary', ana: 'delegate', ben: 'delegate', cam: 'delegate', dee: 'observer' };
+
+let state: MeetingState;
+let count: number;
+let viewer: string;
+let refused: string[];
+let page: ReturnType<typeof render>;
+
+/** The page as one person sees it, with the real rules deciding every command. */
+const view = () => <FloorPage state={state} profile={rules} me={{ actorId: viewer, role: roles[viewer]! }} clockOffset={0} disabled={false} organizationName="Example Chapter"
+  connection="live" onDismiss={() => undefined} onLeave={() => undefined} send={async (command) => as(viewer, command)}/>;
+function as(actorId: string, command: MeetingCommand): boolean {
+  count += 1;
+  const decision = decide(rules, state, { id: `c${count}`, expectedVersion: state.version, actorId, role: roles[actorId]!, occurredAt: new Date(Date.now() + count).toISOString(), command });
+  if (!decision.accepted) { refused.push(`${command.type}: ${decision.explanation}`); return false; }
+  for (const event of decision.events) state = reduce(state, event);
+  page?.rerender(view());
+  return true;
+}
+function look(actorId: string) { viewer = actorId; page?.unmount(); page = render(view()); }
+const button = (name: string | RegExp) => screen.queryByRole('button', { name });
+async function press(name: string | RegExp) { await act(async () => { fireEvent.click(screen.getByRole('button', { name })); }); }
+async function fill(form: string, values: Record<string, string>) {
+  for (const [label, value] of Object.entries(values)) fireEvent.change(within(screen.getByRole('form', { name: form })).getByLabelText(label), { target: { value } });
+  await act(async () => { fireEvent.submit(screen.getByRole('form', { name: form })); });
+}
+
+beforeEach(() => {
+  state = createInitialState(rules); count = 0; refused = []; viewer = 'chair'; page = undefined as never;
+  as('chair', { type: 'InitializeMeeting', meetingId: 'm1' });
+  for (const participantId of ['ana', 'ben', 'cam']) as('secretary', { type: 'CheckInParticipant', participantId, participantRole: 'delegate' });
+});
+afterEach(() => { cleanup(); expect(refused).toEqual([]); });
+const open = () => as('chair', { type: 'OpenMeeting' });
+const motion = () => { open(); as('ana', { type: 'IntroduceMotion', motionId: 'm', text: 'Hold a picnic' }); as('ben', { type: 'SecondMotion', motionId: 'm' }); };
+
+describe('FloorPage', () => {
+  it('takes a motion from the member who makes it to the recorded decision', async () => {
+    look('chair'); await press('Open the meeting');
+    look('ana'); await press('Make a motion'); await fill('Make a motion', { 'What should the meeting decide?': 'Hold a picnic' });
+    expect(screen.getByText('Hold a picnic')).toBeTruthy(); expect(button('Second this')).toBeNull();
+    look('ben'); await press('Second this');
+    await press('Ask to speak for');
+    look('chair'); await press('Open debate'); await fill('Open debate', { Minutes: '5' });
+    await press('Call on ben'); expect(screen.getByText(/is speaking for/)).toBeTruthy();
+    expect(button('Open a vote')).toBeNull();
+    await press('Close debate early'); await fill('Close debate early', {});
+    await press('Open a vote'); await fill('Open a vote', { 'Needed to pass': 'twoThirds' });
+    for (const [person, choice] of [['ana', 'Yes'], ['ben', 'Yes'], ['cam', 'No']] as const) {
+      look(person); fireEvent.click(screen.getByLabelText(choice)); await press('Cast my vote');
+      expect(screen.getByText(/A ballot cannot be changed/).textContent).toContain(`You voted: ${choice}`);
+    }
+    look('chair'); expect(screen.getByText(/3 of 3 have voted/)).toBeTruthy();
+    await press('Close voting'); await press('Announce the result');
+    expect(screen.getByText('Adopted: 2 yes, 1 no, 0 abstaining')).toBeTruthy();
+    await press('Finish this motion');
+    expect(state.motions[Object.keys(state.motions)[0]!]).toMatchObject({ status: 'disposed', result: 'adopted' });
+    expect(within(screen.getByRole('region', { name: 'Decided so far' })).getByText('Adopted: 2 yes, 1 no, 0 abstaining')).toBeTruthy();
+  });
+
+  it('offers each person only what the rules allow', () => {
+    motion();
+    look('dee'); expect(screen.queryByRole('region', { name: 'What you can do' })).toBeNull(); expect(screen.queryByRole('region', { name: 'Run the meeting' })).toBeNull();
+    look('chair'); expect(button(/Ask to speak/)).toBeNull(); expect(button('Make a motion')).toBeNull(); expect(button('Open a vote')).toBeTruthy();
+    look('ana'); expect(button('Ask to speak for')).toBeTruthy(); expect(button('Open a vote')).toBeNull(); expect(button(/Check out/)).toBeNull();
+    as('chair', { type: 'OpenVote', voteId: 'v', motionId: 'm', method: 'counted' });
+    look('dee'); expect(button('Cast my vote')).toBeNull();
+    look('secretary'); expect(button('Close voting')).toBeNull(); expect(button('Check out ana')).toBeTruthy();
+  });
+
+  it('changes the motion when an amendment passes', async () => {
+    motion(); look('cam');
+    await press('Propose an amendment');
+    await fill('Propose an amendment', { 'What do you want to change?': 'Add music', 'The full motion with your change': 'Hold a picnic with music' });
+    expect(screen.getByRole('heading', { name: 'Proposed amendment' })).toBeTruthy(); expect(screen.getByText('Hold a picnic with music')).toBeTruthy();
+    as('ben', { type: 'SecondMotion', motionId: state.motionStack.at(-1)! });
+    look('chair'); await press('Decide without a ballot'); await fill('Decide without a ballot', { Result: 'Adopted by unanimous consent' });
+    expect(within(screen.getByRole('region', { name: 'Motion' })).getByText('Hold a picnic with music')).toBeTruthy();
+  });
+
+  it('lets the chair decide a tie', async () => {
+    motion(); as('chair', { type: 'OpenVote', voteId: 'v', motionId: 'm', method: 'counted' });
+    as('ana', { type: 'CastVote', voteId: 'v', choice: 'yes' }); as('ben', { type: 'CastVote', voteId: 'v', choice: 'no' });
+    look('chair'); await press('Close voting'); await press('Announce the result');
+    expect(button('Finish this motion')).toBeNull();
+    await press('Break the tie: reject'); await press('Finish this motion');
+    expect(state.motions.m).toMatchObject({ result: 'rejected' });
+  });
+
+  it.each([
+    ['plurality', () => fireEvent.click(screen.getByLabelText('Park')), { optionId: 'Park' }],
+    ['rankedChoice', () => { fireEvent.click(screen.getByRole('button', { name: /Beach/ })); fireEvent.click(screen.getByRole('button', { name: /Park/ })); }, { ranking: ['Beach', 'Park'] }],
+  ] as const)('runs a %s vote', async (method, choose, ballot) => {
+    motion(); look('chair');
+    await press('Open a vote'); fireEvent.change(screen.getByLabelText('How to vote'), { target: { value: method } });
+    await fill('Open a vote', { Options: 'Park\n\n Beach \nPark' });
+    look('ana'); choose(); await press('Cast my vote');
+    const vote = Object.values(state.votes)[0]!;
+    expect(vote.optionIds).toEqual(['Park', 'Beach']); expect(vote.ballots.ana).toMatchObject(ballot);
+    look('chair'); await press('Close voting'); await press('Announce the result'); await press('Finish this motion');
+    expect(state.motions.m!.disposition).toMatch(/^Selected: /);
+  });
+
+  it('gives each member their own number of votes', async () => {
+    motion(); look('chair');
+    await press('Open a vote'); fireEvent.change(screen.getByLabelText('How to vote'), { target: { value: 'weighted' } });
+    await fill('Open a vote', { ben: '3' });
+    expect(Object.values(state.votes)[0]!.weights).toEqual({ ana: 1, ben: 3, cam: 1 });
+  });
+
+  it('handles a point of order and an appeal, and says plainly what the outcome means', async () => {
+    motion(); look('ana'); await press('Raise a point of order'); await fill('Raise a point of order', { 'Which rule is not being followed?': 'Notice was not given' });
+    look('chair'); await press('Rule on the point of order'); await fill('Rule on the point of order', { Ruling: 'denied', Reason: 'It was in the call' });
+    look('ben'); await press("Appeal the chair's ruling"); await fill("Appeal the chair's ruling", {});
+    look('secretary'); const form = "Record the meeting's decision on the appeal";
+    await press(form); await fill(form, { Decision: 'overturned' });
+    expect(Object.values(state.pointsOfOrder)[0]).toMatchObject({ appeal: { outcome: 'overturned' } });
+    expect(screen.getByText(/The ruling was overturned/)).toBeTruthy();
+  });
+
+  it('checks people in and out, and seats an alternate', async () => {
+    open(); look('secretary');
+    await press('Check in someone else'); await fill('Check in someone else', { 'Participant ID': 'alt', Role: 'alternate', 'If an alternate, for whom?': 'cam' });
+    expect(button('Let vote')).toBeNull();
+    await press('Check out cam'); await press('Let vote');
+    expect(state.attendance.alt).toMatchObject({ active: true, alternateFor: 'cam' });
+    await press('Check in cam'); expect(state.attendance.alt!.active).toBe(false);
+  });
+
+  it('sets the agenda from plain lines and moves through it', async () => {
+    open(); look('chair'); await press('Set the agenda'); await fill('Set the agenda', { 'Agenda items': 'Reports\nNew business' });
+    await press('Next agenda item');
+    expect(screen.getByText('New business').closest('li')!.getAttribute('aria-current')).toBe('step');
+  });
+
+  it('says why the meeting cannot act without quorum', async () => {
+    open(); as('secretary', { type: 'CheckOutParticipant', participantId: 'ana' }); as('secretary', { type: 'CheckOutParticipant', participantId: 'ben' });
+    look('cam'); expect(screen.getByText(/There is no quorum/).textContent).toContain('1 voting members are here and 2 are needed');
+    expect(button('Make a motion')).toBeNull();
+  });
+
+  it('keeps what was typed when a command is not accepted, and returns focus when a form closes', async () => {
+    open(); viewer = 'ana';
+    page = render(<FloorPage state={state} profile={rules} me={{ actorId: 'ana', role: 'delegate' }} clockOffset={0} disabled={false} organizationName={null} connection="reconnecting" onDismiss={() => undefined} onLeave={() => undefined} send={async () => false}/>);
+    expect(screen.getByText(/What you see may be out of date/)).toBeTruthy();
+    await press('Make a motion'); await fill('Make a motion', { 'What should the meeting decide?': 'Hold a picnic' });
+    expect((screen.getByLabelText('What should the meeting decide?') as HTMLTextAreaElement).value).toBe('Hold a picnic');
+    await press('Cancel'); await waitFor(() => expect(document.activeElement).toBe(button('Make a motion')));
+  });
+});

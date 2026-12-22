@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { createInitialState, type MeetingRole } from '@subculture/roberts-rules-meeting-domain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MeetingActionError } from './meeting-actions';
+import type { Projection } from './meeting-client';
 import { MeetingPage, meetingIdFromPath, type MeetingIdentity, type MeetingPageClients } from './MeetingPage';
 
 const meetingId = '00000000-0000-4000-8000-000000000600';
@@ -12,8 +13,8 @@ afterEach(cleanup);
 
 const unauthenticated = async () => { throw new MeetingActionError('AUTHENTICATION_REQUIRED'); };
 const proof = { code: 'c'.repeat(43), verifier: 'v'.repeat(43) };
-function clients(current: () => Promise<{meetingId:string;actorId:string;role:MeetingRole}>, identityEnabled = false, organization: () => Promise<{did:string|null;name:string|null}> = async () => ({ did: null, name: null })): MeetingPageClients {
-  const actionListeners = new Set<(value:{status:'idle'|'pending'|'error';error?:string})=>void>();
+function clients(current: () => Promise<{meetingId:string;actorId:string;role:MeetingRole}>, identityEnabled = false, organization: () => Promise<{did:string|null;name:string|null}> = async () => ({ did: null, name: null })) {
+  let listener: ((projection: Projection) => void) | undefined;
   return {
     action: {
       current,
@@ -22,14 +23,14 @@ function clients(current: () => Promise<{meetingId:string;actorId:string;role:Me
       identityConfig: vi.fn(async () => identityEnabled ? { enabled: true as const, foundationBaseUrl: 'https://foundation.example.org' } : { enabled: false as const }),
       organization: vi.fn(organization),
       revoke: vi.fn(async () => undefined),
-      submit: vi.fn(async () => ({ accepted: true as const, events: [] })),
-      subscribe: (listener) => { actionListeners.add(listener); listener({status:'idle'}); return () => actionListeners.delete(listener); },
+      submit: vi.fn<MeetingPageClients['action']['submit']>(async () => ({ accepted: true, events: [] })),
     },
     projection: {
-      start: vi.fn(async () => undefined), stop: vi.fn(), refreshSnapshot: vi.fn(async () => undefined),
-      subscribe: (listener) => { listener({status:'live',state}); return () => undefined; },
+      start: vi.fn(async () => undefined), stop: vi.fn(),
+      subscribe: (next: (projection: Projection) => void) => { listener = next; next({ status: 'live', state, profile, clockOffset: 0 }); return () => undefined; },
     },
-  };
+    end: () => act(() => listener?.({ status: 'ended', state, profile, clockOffset: 0 })),
+  } satisfies MeetingPageClients & { end: () => void };
 }
 
 describe('MeetingPage', () => {
@@ -41,18 +42,18 @@ describe('MeetingPage', () => {
 
   it('restores a current session and renders role-aware live controls', async () => {
     render(<MeetingPage meetingId={meetingId} clients={clients(async()=>({meetingId,actorId:'chair-1',role:'chair'}))}/>);
-    expect(screen.getByText('Checking meeting session…')).toBeTruthy();
-    await screen.findByRole('heading', { name: 'Meeting in open' });
+    expect(screen.getByText('Opening the meeting')).toBeTruthy();
+    await screen.findByText(/In session/);
     expect(screen.getByRole('button', { name: 'Recess' })).toBeTruthy();
   });
 
   it('shows the stored organization name and keeps working without one', async () => {
     const named = render(<MeetingPage meetingId={meetingId} clients={clients(async()=>({meetingId,actorId:'chair-1',role:'chair'}), false, async()=>({did:'did:plc:org',name:'Example Chapter'}))}/>);
-    await screen.findByRole('heading', { name: 'Meeting in open' });
+    await screen.findByText(/In session/);
     await screen.findByText('Example Chapter');
     named.unmount();
     render(<MeetingPage meetingId={meetingId} clients={clients(async()=>({meetingId,actorId:'chair-1',role:'chair'}), false, async()=>{throw new Error('down')})}/>);
-    await screen.findByRole('heading', { name: 'Meeting in open' });
+    await screen.findByText(/In session/);
     expect(screen.queryByText('Example Chapter')).toBeNull();
   });
 
@@ -61,8 +62,8 @@ describe('MeetingPage', () => {
     render(<MeetingPage meetingId={meetingId} clients={value}/>);
     const input=await screen.findByLabelText('Enrollment token') as HTMLInputElement;
     fireEvent.change(input,{target:{value:'single-use-secret-token'}});fireEvent.submit(input.closest('form')!);
-    await screen.findByRole('heading',{name:'Meeting in open'});expect(input.value).toBe('');
-    await act(async()=>screen.getByRole('button',{name:'Log out'}).click());
+    await screen.findByText(/In session/);expect(input.value).toBe('');
+    await act(async()=>screen.getByRole('button',{name:'Leave'}).click());
     await waitFor(()=>expect(screen.getByLabelText('Enrollment token')).toBeTruthy());
     expect(value.action.revoke).toHaveBeenCalledOnce();expect(value.projection.stop).toHaveBeenCalled();
   });
@@ -92,7 +93,7 @@ describe('MeetingPage', () => {
     const value = clients(unauthenticated, true);
     const identity: MeetingIdentity = { returned: { kind: 'proof', proof, enrollmentToken: 'single-use-secret-token' }, start: vi.fn() };
     render(<MeetingPage meetingId={meetingId} clients={value} identity={identity}/>);
-    await screen.findByRole('heading', { name: 'Meeting in open' });
+    await screen.findByText(/In session/);
     expect(value.action.redeem).toHaveBeenCalledOnce();
     expect(value.action.redeem).toHaveBeenCalledWith('single-use-secret-token', proof);
   });
@@ -100,7 +101,7 @@ describe('MeetingPage', () => {
   it('signs in with a returned proof, and shows a refusal without revealing more', async () => {
     const value = clients(unauthenticated, true);
     render(<MeetingPage meetingId={meetingId} clients={value} identity={{ returned: { kind: 'proof', proof }, start: vi.fn() }}/>);
-    await screen.findByRole('heading', { name: 'Meeting in open' });
+    await screen.findByText(/In session/);
     expect(value.action.signIn).toHaveBeenCalledWith(proof);
     cleanup();
     const refused = clients(unauthenticated, true);
@@ -108,5 +109,24 @@ describe('MeetingPage', () => {
     render(<MeetingPage meetingId={meetingId} clients={refused} identity={{ returned: { kind: 'proof', proof }, start: vi.fn() }}/>);
     await screen.findByText('That DSA handle cannot enter this meeting. Enter your enrollment token to link it to your seat.');
     expect(screen.getByLabelText('Enrollment token')).toBeTruthy();
+  });
+
+  it('asks for sign-in when the session ends, and says so', async () => {
+    const value = clients(async () => ({ meetingId, actorId: 'chair-1', role: 'chair' }));
+    render(<MeetingPage meetingId={meetingId} clients={value}/>);
+    await screen.findByText(/In session/);
+    value.end();
+    await screen.findByText('Your access to this meeting ended. Sign in again to come back.');
+    expect(screen.getByLabelText('Enrollment token')).toBeTruthy(); expect(value.projection.stop).toHaveBeenCalled();
+  });
+
+  it('explains a refused command, and signs out when the session is gone', async () => {
+    const value = clients(async () => ({ meetingId, actorId: 'chair-1', role: 'chair' }));
+    value.action.submit.mockResolvedValueOnce({ accepted: false, code: 'STALE_VERSION', explanation: 'x' }).mockRejectedValueOnce(new TypeError('offline')).mockRejectedValueOnce(new MeetingActionError('AUTHENTICATION_REQUIRED'));
+    render(<MeetingPage meetingId={meetingId} clients={value}/>);
+    const recess = async () => { const button = await screen.findByRole('button', { name: 'Recess' }); await act(async () => button.click()); };
+    await recess(); expect(screen.getByText(/The meeting moved on before this arrived/)).toBeTruthy();
+    await recess(); expect(screen.getByText(/This did not reach the server/)).toBeTruthy();
+    await recess(); await screen.findByText(/Your access to this meeting ended/);
   });
 });

@@ -1,9 +1,9 @@
 import type { MeetingEvent, MeetingEventType, MeetingState, RulesProfile } from './types.js'
 
-// What one participant does for themselves. It never changes the business other people are looking at.
+// What people do for themselves, and the chair's handling of speakers. None of it changes the business before the meeting.
 const individualEvents: ReadonlySet<MeetingEventType> = new Set<MeetingEventType>([
   'ParticipantCheckedIn', 'ParticipantCheckedOut', 'AlternateActivated', 'QuorumChanged',
-  'RecognitionQueueJoined', 'RecognitionQueueWithdrawn', 'VoteCast',
+  'RecognitionQueueJoined', 'RecognitionQueueWithdrawn', 'RecognitionQueueReordered', 'SpeakerRecognized', 'VoteCast',
 ])
 
 export function createInitialState(profile: RulesProfile): MeetingState {
@@ -19,6 +19,7 @@ export function createInitialState(profile: RulesProfile): MeetingState {
     motions: {},
     motionStack: [],
     recognitionQueues: { pro: [], con: [] },
+    speaker: null,
     debate: null,
     pointsOfOrder: {},
     votes: {},
@@ -139,6 +140,17 @@ function applyEvent(state: MeetingState, event: MeetingEvent): MeetingState {
           [event.payload.side]: [...event.payload.participantIds],
         },
       }
+    case 'SpeakerRecognized': {
+      const speaker = event.payload.speaker
+      return {
+        ...state,
+        speaker: { ...speaker },
+        recognitionQueues: {
+          ...state.recognitionQueues,
+          [speaker.side]: state.recognitionQueues[speaker.side].filter((id) => id !== speaker.participantId),
+        },
+      }
+    }
     case 'MotionIntroduced':
     case 'MotionAmended':
       return {
@@ -146,6 +158,7 @@ function applyEvent(state: MeetingState, event: MeetingEvent): MeetingState {
         motions: { ...state.motions, [event.payload.motion.id]: { ...event.payload.motion } },
         motionStack: [...state.motionStack, event.payload.motion.id],
         recognitionQueues: emptyRecognitionQueues(),
+        speaker: null,
         debate: null,
         pointsOfOrder: finalizeRuledPoints(state.pointsOfOrder, state.motionStack.at(-1)),
       }
@@ -180,6 +193,7 @@ function applyEvent(state: MeetingState, event: MeetingEvent): MeetingState {
     case 'DebateClosed':
       return {
         ...state,
+        speaker: null,
         debate: state.debate === null ? null : {
           ...state.debate,
           status: 'closed',
@@ -246,6 +260,7 @@ function applyEvent(state: MeetingState, event: MeetingEvent): MeetingState {
     case 'VoteOpened':
       return {
         ...state,
+        speaker: null,
         votes: {
           ...state.votes,
           [event.payload.vote.id]: { ...event.payload.vote, ballots: {} },
@@ -372,6 +387,7 @@ function completeMotion(state: MeetingState, motionId: string, status: 'withdraw
     },
     motionStack: state.motionStack.filter((id) => id !== motionId),
     recognitionQueues: emptyRecognitionQueues(),
+    speaker: null,
     debate: null,
     pointsOfOrder: finalizeRuledPoints(state.pointsOfOrder, motionId),
   }

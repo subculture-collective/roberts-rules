@@ -3,17 +3,13 @@ import { describe, expect, it } from 'vitest';
 import App from './App';
 
 describe('App', () => {
-  it('renders the simulator-first project overview', () => {
-    const html = renderToString(<App pathname="/" />);
-
-    expect(html).toContain('Roberts');
-    expect(html).toContain('deterministic procedural simulator');
-    expect(html).toContain('Private by default');
-    expect(html).toContain('make verify');
-    expect(html).toContain('not production-ready');
+  it('says what the site is for and what it is not', () => {
+    const html = renderToString(<App pathname="/"/>);
+    expect(html).toContain('Going to a meeting?');
+    expect(html).toContain('not binding and not secret');
   });
 
-  it('rejects an invalid meeting route', () => {
-    expect(renderToString(<App pathname="/meetings/not-a-uuid" />)).toContain('Invalid meeting link');
+  it('rejects an incomplete meeting link', () => {
+    expect(renderToString(<App pathname="/meetings/not-a-uuid"/>)).toContain('This meeting link is not complete');
   });
 });
