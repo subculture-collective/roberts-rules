@@ -4,7 +4,7 @@ const roles = new Set<MeetingRole>(['administrator','chair','parliamentarian','s
 const fields: Record<MeetingCommand['type'], readonly string[]> = {
   InitializeMeeting:['meetingId'], OpenMeeting:[], RecessMeeting:[], ResumeMeeting:[], AdjournMeeting:[],
   CheckInParticipant:['participantId','participantRole','alternateFor'], CheckOutParticipant:['participantId'], ActivateAlternate:['alternateId','delegateId'],
-  AdoptAgenda:['items'], AdvanceAgenda:[], JoinRecognitionQueue:['side'], WithdrawRecognitionQueue:['side'], ReorderRecognitionQueue:['side','participantIds'],
+  AdoptAgenda:['items'], AdvanceAgenda:[], JoinRecognitionQueue:['side'], WithdrawRecognitionQueue:['side'], ReorderRecognitionQueue:['side','participantIds'], RecognizeSpeaker:['side','participantId'],
   IntroduceMotion:['motionId','text'], SecondMotion:['motionId'], AmendMotion:['motionId','text','parentId','replacementText'], WithdrawMotion:['motionId','reason'],
   TableMotion:['motionId','reason'], DisposeMotion:['motionId','disposition','result'], OpenDebate:['motionId','closesAt','durationSeconds'], CloseDebate:['motionId','reason'],
   RaisePointOfOrder:['pointId','text'], RuleOnPointOfOrder:['pointId','ruling','reason'], AppealRuling:['pointId','appealId','grounds'],
@@ -16,7 +16,7 @@ const requiredStrings: Partial<Record<MeetingCommand['type'], readonly string[]>
   SecondMotion:['motionId'], AmendMotion:['motionId','text','parentId'], WithdrawMotion:['motionId'], TableMotion:['motionId','reason'], DisposeMotion:['motionId','disposition'],
   OpenDebate:['motionId'], CloseDebate:['motionId'], RaisePointOfOrder:['pointId','text'], RuleOnPointOfOrder:['pointId','ruling','reason'],
   AppealRuling:['pointId','appealId'], RecordAppealOutcome:['pointId','appealId','outcome','reason'], OpenVote:['voteId','motionId','method'],
-  CastVote:['voteId'], CloseVote:['voteId'], RecordVoteOutcome:['voteId'], BreakTie:['voteId','result'], ApplyChairCorrection:['correctionId','affectedEventId','reason'],
+  CastVote:['voteId'], CloseVote:['voteId'], RecognizeSpeaker:['participantId'], RecordVoteOutcome:['voteId'], BreakTie:['voteId','result'], ApplyChairCorrection:['correctionId','affectedEventId','reason'],
 }
 
 export function validateMeetingCommand(value: unknown): MeetingCommand {
@@ -36,7 +36,7 @@ export function validateMeetingCommand(value: unknown): MeetingCommand {
   } else if (type === 'AdoptAgenda') {
     if (!Array.isArray(command.items)) throw new Error('command.items must be an array')
     for (const item of command.items) { const entry = object(item, 'command item'); exact(entry, ['id','title'], 'command item'); string(entry.id, 'command item.id'); string(entry.title, 'command item.title') }
-  } else if (type === 'JoinRecognitionQueue' || type === 'WithdrawRecognitionQueue') side(command.side)
+  } else if (type === 'JoinRecognitionQueue' || type === 'WithdrawRecognitionQueue' || type === 'RecognizeSpeaker') side(command.side)
   else if (type === 'ReorderRecognitionQueue') { side(command.side); stringArray(command.participantIds, 'command.participantIds') }
   else if (type === 'OpenDebate') {
     if (command.durationSeconds !== undefined && (!Number.isSafeInteger(command.durationSeconds) || Number(command.durationSeconds) <= 0 || Number(command.durationSeconds) > 86_400)) throw new Error('command.durationSeconds is invalid')
@@ -57,7 +57,8 @@ export function validateRulesProfile(value: unknown): RulesProfile {
   const quorum = object(profile.quorum, 'profile.quorum'); exact(quorum, ['type','minimum'], 'profile.quorum')
   if (quorum.type !== 'fixed') throw new Error('profile.quorum.type must be fixed')
   integer(quorum.minimum, 'profile.quorum.minimum', 0)
-  const debate = object(profile.debate, 'profile.debate'); exact(debate, ['defaultDurationSeconds'], 'profile.debate')
+  const debate = object(profile.debate, 'profile.debate'); exact(debate, ['defaultDurationSeconds','speakerSeconds'], 'profile.debate')
+  if (debate.speakerSeconds !== undefined) integer(debate.speakerSeconds, 'profile.debate.speakerSeconds', 1)
   if (typeof debate.defaultDurationSeconds !== 'number' || !Number.isFinite(debate.defaultDurationSeconds) || debate.defaultDurationSeconds < 0) throw new Error('profile.debate.defaultDurationSeconds must be nonnegative')
   if (!Array.isArray(profile.voteMethods) || profile.voteMethods.some((method) => !voteMethods.includes(method as string))) throw new Error('profile.voteMethods is invalid')
   threshold(profile.motionThreshold, 'profile.motionThreshold')

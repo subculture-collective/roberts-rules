@@ -56,7 +56,7 @@ async function enter(browser:Browser,role:keyof Fixture['enrollments'],errors:st
   await page.goto(fixture.meetingUrl);
   await page.getByLabel('Enrollment token').fill(fixture.enrollments[role]);
   await page.getByRole('button',{name:'Enter meeting'}).click();
-  await expect(page.getByRole('heading',{name:'Meeting in open'})).toBeVisible();
+  await expect(page.getByText(/^In session\./)).toBeVisible();
   return page;
 }
 
@@ -68,13 +68,13 @@ test('serves an authenticated multi-client meeting through the public staging ro
   const observer=await enter(browser,'observer',errors);
 
   await expect(observer.getByRole('button',{name:'Recess'})).toHaveCount(0);
-  await delegate.getByRole('button',{name:'Join pro queue'}).click();
+  await delegate.getByRole('button',{name:'Ask to speak for'}).click();
   await expect(observer.getByRole('listitem').filter({hasText:'delegate-1'})).toBeVisible();
   await chair.getByRole('button',{name:'Recess'}).click();
-  await expect(delegate.getByRole('heading',{name:'Meeting in recessed'})).toBeVisible();
-  await expect(observer.getByRole('heading',{name:'Meeting in recessed'})).toBeVisible();
+  await expect(delegate.getByText(/^In recess\./)).toBeVisible();
+  await expect(observer.getByText(/^In recess\./)).toBeVisible();
   await observer.reload();
-  await expect(observer.getByRole('heading',{name:'Meeting in recessed'})).toBeVisible();
+  await expect(observer.getByText(/^In recess\./)).toBeVisible();
 
   for(const page of [chair,delegate,observer]){
     expect(Object.values(fixture.enrollments).some((token)=>page.url().includes(token))).toBe(false);

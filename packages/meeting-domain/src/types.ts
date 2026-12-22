@@ -18,7 +18,8 @@ export interface RulesProfile {
   id: string
   version: number
   quorum: { type: 'fixed'; minimum: number }
-  debate: { defaultDurationSeconds: number }
+  /** `speakerSeconds` is the time each speaker has. The chair enforces it; nothing cuts a speaker off. */
+  debate: { defaultDurationSeconds: number; speakerSeconds?: number }
   voteMethods: readonly VoteMethod[]
   motionThreshold: VoteThreshold
   /** Other thresholds the chair may choose when opening a vote, by name, such as two-thirds. */
@@ -54,6 +55,8 @@ export interface Motion {
   result?: MotionResult
 }
 export interface DebateState { motionId: string; openedAt: string; closesAt: string; status: 'open' | 'closed'; closedAt?: string; reason?: string }
+/** The person the chair called on last. They hold the floor until the chair calls on someone else or debate ends. */
+export interface Speaker { participantId: string; side: RecognitionSide; recognizedAt: string }
 export type PointRuling = 'upheld' | 'denied'
 export type AppealOutcome = 'sustained' | 'overturned'
 export interface AppealState { id: string; appellantId: string; appealedAt: string; status: 'pending' | 'decided'; grounds?: string; outcome?: AppealOutcome; reason?: string; decidedAt?: string; deciderId?: string }
@@ -91,6 +94,7 @@ export interface MeetingState {
   motions: Readonly<Record<string, Motion>>
   motionStack: readonly string[]
   recognitionQueues: Readonly<Record<RecognitionSide, readonly string[]>>
+  speaker: Speaker | null
   debate: DebateState | null
   pointsOfOrder: Readonly<Record<string, PointOfOrder>>
   votes: Readonly<Record<string, VoteState>>
@@ -115,6 +119,7 @@ export type MeetingCommand =
   | { type: 'JoinRecognitionQueue'; side: RecognitionSide }
   | { type: 'WithdrawRecognitionQueue'; side: RecognitionSide }
   | { type: 'ReorderRecognitionQueue'; side: RecognitionSide; participantIds: readonly string[] }
+  | { type: 'RecognizeSpeaker'; side: RecognitionSide; participantId: string }
   | { type: 'IntroduceMotion'; motionId: string; text: string }
   | { type: 'SecondMotion'; motionId: string }
   | { type: 'AmendMotion'; motionId: string; text: string; parentId: string; replacementText?: string }
@@ -160,7 +165,7 @@ export type MeetingEventType =
   | 'AlternateActivated'
   | 'QuorumChanged'
   | 'AgendaAdopted' | 'AgendaAdvanced'
-  | 'RecognitionQueueJoined' | 'RecognitionQueueWithdrawn' | 'RecognitionQueueReordered'
+  | 'RecognitionQueueJoined' | 'RecognitionQueueWithdrawn' | 'RecognitionQueueReordered' | 'SpeakerRecognized'
   | 'MotionIntroduced' | 'MotionSeconded' | 'MotionAmended' | 'MotionWithdrawn' | 'MotionTabled' | 'MotionDisposed' | 'MotionTextAmended'
   | 'DebateOpened' | 'DebateClosed'
   | 'PointOfOrderRaised' | 'PointOfOrderRuled' | 'RulingAppealed' | 'AppealOutcomeRecorded'
@@ -182,6 +187,7 @@ export interface MeetingEventPayloadMap {
   RecognitionQueueJoined: { side: RecognitionSide; participantId: string }
   RecognitionQueueWithdrawn: { side: RecognitionSide; participantId: string }
   RecognitionQueueReordered: { side: RecognitionSide; participantIds: readonly string[] }
+  SpeakerRecognized: { speaker: Speaker }
   MotionIntroduced: { motion: Motion }
   MotionSeconded: { motionId: string; seconderId: string }
   MotionAmended: { motion: Motion }

@@ -69,7 +69,7 @@ test('links a seat while redeeming a token, then signs in with the DSA handle af
   await page.getByRole('button', { name: 'Enter and link handle' }).click();
   await completeFoundationSignIn(page);
   expect((await linked).status()).toBe(201);
-  await expect(page.getByRole('heading', { name: 'Meeting in open' })).toBeVisible();
+  await expect(page.getByText(/^In session\./)).toBeVisible();
   expect(page.url()).toBe(meetingUrl);
   expect(await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } }))).toEqual({ local: {}, session: {} });
 
@@ -84,8 +84,8 @@ test('links a seat while redeeming a token, then signs in with the DSA handle af
   const response = await signedIn;
   expect(response.status()).toBe(201);
   expect(await response.json()).toEqual({ meetingId: fixture!.meetingId, actorId: 'delegate-1', role: 'delegate', expiresAt: expect.any(String) });
-  await expect(page.getByRole('heading', { name: 'Meeting in open' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Join pro queue' })).toBeVisible();
+  await expect(page.getByText(/^In session\./)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ask to speak for' })).toBeVisible();
   expect(page.url()).toBe(meetingUrl);
   const cookie = (await page.context().cookies(`${origin}/api/meetings/${fixture!.meetingId}/session`)).find((value) => value.name === 'rr_meeting_session');
   expect(cookie).toMatchObject({ path: `/api/meetings/${fixture!.meetingId}`, httpOnly: true, secure: true, sameSite: 'Strict' });

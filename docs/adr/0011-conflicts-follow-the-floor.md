@@ -12,7 +12,7 @@ The browser also set each command's time. A phone whose clock ran one minute fas
 
 ## Decision
 
-- The meeting state has a `floorVersion`: the version of the last event that changed the business before the meeting. Check-ins, check-outs, alternates, quorum changes, joining or leaving a recognition queue, and ballots advance `version` but not `floorVersion`.
+- The meeting state has a `floorVersion`: the version of the last event that changed the business before the meeting. Check-ins, check-outs, alternates, quorum changes, ballots, and everything about the recognition queues (joining, leaving, reordering and calling on a speaker) advance `version` but not `floorVersion`.
 - A command is stale when its author had not seen the latest `floorVersion`, or claims a version the journal has not reached.
 - Attendance commands are never stale because of the floor. Each names one person and is checked against the current roster.
 - The server sets `occurredAt` from its own clock. A request that contains a time is refused. If the clock steps backwards, the time of the previous event is used, so journal times never decrease.
