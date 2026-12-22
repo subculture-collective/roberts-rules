@@ -4,10 +4,21 @@ import { FoundationClient, type EntityView } from '@dsaslate/foundation-client';
 export interface OrganizationInfo { did: string; name: string | null }
 
 /** The Foundation could not answer (timeout, network, or error response). Distinct from "unknown DID". */
-export class OrganizationLookupUnavailableError extends Error { constructor() { super('FOUNDATION_UNAVAILABLE'); } }
+export class OrganizationLookupUnavailableError extends Error { constructor() { super('The Foundation did not answer, so the organization could not be checked'); } }
 
 /** Resolves a DID to an organization, or null when the Foundation does not know it. Throws OrganizationLookupUnavailableError when it cannot tell. */
 export interface OrganizationLookup { resolve(did: string): Promise<OrganizationInfo | null> }
+
+/**
+ * The organization a new meeting names. With a Foundation, it must know the DID. Without one, the DID is kept as given
+ * and has no name.
+ */
+export async function requireOrganization(did: string, lookup?: OrganizationLookup): Promise<OrganizationInfo> {
+  if (!lookup) return { did, name: null };
+  const organization = await lookup.resolve(did);
+  if (!organization) throw new Error(`The Foundation does not know the organization ${did}`);
+  return organization;
+}
 
 const ORG_ENTITY = 'us.dsaslate.temp.orgEntity';
 const MAX_NAME_LENGTH = 200;

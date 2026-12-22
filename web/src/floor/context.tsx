@@ -1,9 +1,11 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import type { MeetingInfo } from '../meeting-client';
 import { permits, type MeetingCommand, type MeetingRole, type MeetingState, type Motion, type RulesProfile, type VoteState } from '@subculture/roberts-rules-meeting-domain';
 
 export interface Floor {
   state: MeetingState;
   profile: RulesProfile;
+  info: MeetingInfo;
   me: { actorId: string; role: MeetingRole };
   /** The motion being decided now, which is an amendment while one is pending. */
   question: Motion | undefined;
@@ -24,16 +26,16 @@ export type FloorInput = Omit<Floor, 'question' | 'vote' | 'may' | 'name'>;
 const FloorContext = createContext<Floor | null>(null);
 
 export function FloorProvider({ children, ...input }: FloorInput & { children: ReactNode }) {
-  const { state, profile, me } = input;
+  const { state, profile, info, me } = input;
   const derived = useMemo(() => {
     const id = state.motionStack.at(-1);
     return {
       question: id ? state.motions[id] : undefined,
       vote: Object.values(state.votes).find((vote) => vote.motionId === id),
       may: (command: MeetingCommand) => permits(profile, state, me, command).accepted,
-      name: (participantId: string, self = 'You') => participantId === me.actorId ? self : participantId,
+      name: (participantId: string, self = 'You') => participantId === me.actorId ? self : info.names[participantId] ?? participantId,
     };
-  }, [state, profile, me]);
+  }, [state, profile, info, me]);
   return <FloorContext value={{ ...input, ...derived }}>{children}</FloorContext>;
 }
 

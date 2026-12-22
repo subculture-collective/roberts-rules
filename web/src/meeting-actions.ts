@@ -3,8 +3,6 @@ import type { Decision, MeetingCommand, MeetingRole } from '@subculture/roberts-
 export class MeetingActionError extends Error { constructor(readonly code: string) { super(code); } }
 export interface SessionInfo { meetingId: string; actorId: string; role: MeetingRole }
 export interface IdentityProof { code: string; verifier: string }
-/** The organization stored with the meeting. `name` is null when it was not resolved or the meeting has none. */
-export interface OrganizationInfo { did: string | null; name: string | null }
 export type IdentityConfig = { enabled: false } | { enabled: true; foundationBaseUrl: string }
 
 const RETRY_DELAYS_MS = [500, 2_000];
@@ -28,14 +26,6 @@ export class MeetingActionClient {
 
   /** Signs in with a Foundation identity proof alone; the server answers 401 IDENTITY_INVALID for every refusal. */
   signIn(identityProof: IdentityProof): Promise<SessionInfo> { return this.createSession({ identityProof }); }
-
-  /** Display-only. Any failure reads as no organization, so the meeting stays usable. */
-  async organization(): Promise<OrganizationInfo> {
-    try {
-      const value = await this.json<{ did?: unknown; name?: unknown }>(await this.send('/organization', 'GET'));
-      return { did: typeof value.did === 'string' ? value.did : null, name: typeof value.name === 'string' && value.name ? value.name : null };
-    } catch { return { did: null, name: null }; }
-  }
 
   async identityConfig(): Promise<IdentityConfig> {
     try {

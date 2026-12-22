@@ -118,7 +118,7 @@ integration('Foundation identity seat links (ADR 0009)', () => {
     const logs: unknown[][] = [];
     beforeEach(async () => {
       for (const method of ['log', 'error', 'warn', 'info', 'debug'] as const) vi.spyOn(console, method).mockImplementation((...args: unknown[]) => { logs.push(args); });
-      server = createApp({ application: { createMeeting: vi.fn(), submitCommand: vi.fn(), snapshot: vi.fn() } as never, principals: provider, sessions: provider, allowedOrigin: origin, secureCookies: true, foundationBaseUrl: 'https://foundation.example.org' });
+      server = createApp({ application: { submitCommand: vi.fn(), snapshot: vi.fn() } as never, principals: provider, sessions: provider, allowedOrigin: origin, secureCookies: true, foundationBaseUrl: 'https://foundation.example.org' });
       await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve)); url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     });
     afterEach(async () => { vi.restoreAllMocks(); logs.length = 0; await new Promise<void>((resolve) => server.close(() => resolve())); });

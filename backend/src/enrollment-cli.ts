@@ -23,15 +23,16 @@ export async function revokeIdentityLinks(store: IdentityLinkRevoker, input: unk
 
 export interface EnrollmentWriter { createEnrollment(input: MeetingSession & { tokenHash: string }): Promise<void> }
 
-export async function issueEnrollment(writer: EnrollmentWriter, input: unknown, now = new Date(), random = randomBytes): Promise<string> {
-  const parsed = inputSchema.parse(input);
+/** Returns a new single-use token for a seat. Only its hash is stored, so this is the only time anyone sees it. */
+export async function createEnrollmentToken(writer: EnrollmentWriter, seat: MeetingSession, random = randomBytes): Promise<string> {
   const token = random(32).toString('base64url');
-  await writer.createEnrollment({
-    tokenHash: createHash('sha256').update(token).digest('hex'),
-    meetingId: parsed.meetingId, participantId: parsed.participantId, role: parsed.role,
-    expiresAt: new Date(now.getTime() + parsed.ttlMinutes * 60_000).toISOString(),
-  });
+  await writer.createEnrollment({ ...seat, tokenHash: createHash('sha256').update(token).digest('hex') });
   return token;
+}
+
+export async function issueEnrollment(writer: EnrollmentWriter, input: unknown, now = new Date(), random = randomBytes): Promise<string> {
+  const { ttlMinutes, ...seat } = inputSchema.parse(input);
+  return createEnrollmentToken(writer, { ...seat, expiresAt: new Date(now.getTime() + ttlMinutes * 60_000).toISOString() }, random);
 }
 
 function argValues(args: string[]) {

@@ -21,9 +21,9 @@ function LandingPage() {
   </main>;
 }
 
-export default function App({ pathname = globalThis.location?.pathname ?? '/', identity }: { pathname?: string; identity?: MeetingIdentity }) {
+export default function App({ pathname = globalThis.location?.pathname ?? '/', identity, linkToken }: { pathname?: string; identity?: MeetingIdentity; linkToken?: string }) {
   if (!pathname.startsWith('/meetings/')) return <LandingPage/>;
   const meetingId = meetingIdFromPath(pathname);
-  return meetingId ? <MeetingPage meetingId={meetingId} identity={identity}/>
+  return meetingId ? <MeetingPage meetingId={meetingId} identity={identity} linkToken={linkToken}/>
     : <main className="mx-auto max-w-lg space-y-3 px-4 py-8"><h1 className="font-heading text-3xl font-bold">This meeting link is not complete</h1><p>Ask the person who sent it for the whole link.</p></main>;
 }

@@ -14,10 +14,10 @@ SUITE_CA ?= $(or $(XDG_STATE_HOME),$(HOME)/.local/state)/dsa-slate/local-ca.crt
 SUITE_ORIGIN := https://meetings.slate.localtest.me:9443
 SUITE := SLATE_LOCAL_CA='$(SUITE_CA)' docker compose -p $(SUITE_PROJECT) --env-file deploy/suite.env --env-file $(SUITE_SECRETS) -f deploy/compose.staging.yml -f deploy/compose.suite.yml
 
-.PHONY: help deps dev dev-db dev-api dev-web dev-fixture dev-status dev-logs dev-down \
+.PHONY: help deps dev dev-db dev-api dev-web dev-fixture dev-meeting dev-status dev-logs dev-down \
 	verify fmt lint test test-db test-e2e test-e2e-ui test-e2e-install build backup-test \
 	compose-config open-pilot-check pilot-config pilot-build pilot-up pilot-status \
-	pilot-logs pilot-fixture pilot-fixture-cleanup pilot-smoke pilot-test pilot-test-remote \
+	pilot-logs pilot-meeting pilot-fixture pilot-fixture-cleanup pilot-smoke pilot-test pilot-test-remote \
 	pilot-down pilot-backup pilot-restore-test suite-up suite-status suite-logs suite-fixture \
 	suite-fixture-cleanup suite-test suite-down
 
@@ -44,6 +44,9 @@ dev-web: ## Start the Vite development server
 
 dev-fixture: ## Create a disposable open meeting and print enrollment tokens once
 	DATABASE_URL='$(DEV_DATABASE_URL)' CONFIRM_DEV_FIXTURE=local-only pnpm --filter @subculture/roberts-rules-api dev:fixture
+
+dev-meeting: ## Create a meeting: ARGS='--title "…" --chair "…" --secretary "…" --quorum N'
+	@DATABASE_URL='$(DEV_DATABASE_URL)' pnpm --silent --filter @subculture/roberts-rules-api meeting:create $(ARGS)
 
 dev-status: ## Show development service status
 	docker compose ps
@@ -92,6 +95,9 @@ pilot-status: ## Show staging service status
 
 pilot-logs: ## Follow staging service logs
 	$(STAGING) logs -f --tail=200
+
+pilot-meeting: ## Create a meeting on the staging stack, with ARGS as in dev-meeting
+	@$(STAGING) exec -T api node dist/meeting-create-cli.js $(ARGS)
 
 pilot-fixture: ## Print a disposable staging meeting URL and enrollment tokens once
 	$(STAGING) exec -T -e CONFIRM_DEV_FIXTURE=$(FIXTURE_CONFIRMATION) -e DEV_WEB_ORIGIN="$$(sed -n 's/^APP_ORIGIN=//p' $(STAGING_ENV))" api node dist/dev-fixture-cli.js

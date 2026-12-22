@@ -4,6 +4,7 @@ import App from './App';
 import { beginIdentityHandoff, captureAndScrubIdentityReturn, completeIdentityReturn, type HandoffStorage } from './identity-handoff';
 import { meetingIdFromPath } from './MeetingPage';
 import type { MeetingIdentity } from './MeetingPage';
+import { takeLinkToken } from './personal-link';
 import './styles.css';
 
 const tabStorage = (): HandoffStorage | undefined => { try { return window.sessionStorage; } catch { return undefined; } };
@@ -15,8 +16,12 @@ const identity: MeetingIdentity = {
   start: async (options) => { window.location.assign(await beginIdentityHandoff({ ...options, origin: window.location.origin, storage })); },
 };
 
+const linkToken = takeLinkToken(window);
+// Opening a personal link in a tab that already shows the meeting changes only the address, so load the page again.
+window.addEventListener('hashchange', () => window.location.reload());
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-<App identity={identity} />
+<App identity={identity} linkToken={linkToken}/>
   </StrictMode>,
 );

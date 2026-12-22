@@ -2,8 +2,11 @@ import { reduce, type MeetingEvent, type MeetingState, type RulesProfile } from 
 
 /** `ended`: the server no longer accepts this session. Only signing in again helps. */
 export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'ended';
+/** What the page calls the meeting and the people in it. `names` is keyed by participant ID. */
+export interface MeetingInfo { title: string | null; organizationName: string | null; names: Readonly<Record<string, string>> }
+interface Snapshot { state: MeetingState; profile: RulesProfile; info: MeetingInfo }
 /** `clockOffset` is what to add to this device's clock to get the server's, in milliseconds. */
-export interface Projection { status: ConnectionStatus; state?: MeetingState; profile?: RulesProfile; clockOffset: number }
+export interface Projection extends Partial<Snapshot> { status: ConnectionStatus; clockOffset: number }
 export interface SocketLike { onopen: (() => void) | null; onmessage: ((event: { data: string }) => void) | null; onclose: ((event: { code: number }) => void) | null; close(): void }
 
 const SESSION_ENDED = 4401;
@@ -60,10 +63,10 @@ export class MeetingProjectionClient {
       if (run !== this.run) return;
       if (response.status === 401) return this.end();
       if (!response.ok) throw new Error(`snapshot:${response.status}`);
-      const { state, profile } = await response.json() as { state: MeetingState; profile: RulesProfile };
+      const { state, profile, info } = await response.json() as Snapshot;
       if (run !== this.run) return;
       const serverTime = Date.parse(response.headers.get('date') ?? '');
-      this.update({ state, profile, ...(Number.isNaN(serverTime) ? {} : { clockOffset: serverTime - this.now() }) });
+      this.update({ state, profile, info, ...(Number.isNaN(serverTime) ? {} : { clockOffset: serverTime - this.now() }) });
       this.connect(run, state.version);
     } catch {
       if (run === this.run) this.retry(run, () => void this.load(run));

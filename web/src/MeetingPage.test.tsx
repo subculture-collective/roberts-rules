@@ -9,11 +9,12 @@ import { MeetingPage, meetingIdFromPath, type MeetingIdentity, type MeetingPageC
 const meetingId = '00000000-0000-4000-8000-000000000600';
 const profile = { id: 'browser', version: 1, quorum: { type: 'fixed' as const, minimum: 1 }, debate: { defaultDurationSeconds: 60 }, voteMethods: ['counted'] as const, motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' as const }, tiePolicy: 'motionFails' as const, overrides: { quorumIndependentActions: [] } };
 const state = { ...createInitialState(profile), phase: 'open' as const, version: 2, quorum: { met: true, present: 2, required: 1 } };
+const info = { title: null, organizationName: null, names: {} };
 afterEach(cleanup);
 
 const unauthenticated = async () => { throw new MeetingActionError('AUTHENTICATION_REQUIRED'); };
 const proof = { code: 'c'.repeat(43), verifier: 'v'.repeat(43) };
-function clients(current: () => Promise<{meetingId:string;actorId:string;role:MeetingRole}>, identityEnabled = false, organization: () => Promise<{did:string|null;name:string|null}> = async () => ({ did: null, name: null })) {
+function clients(current: () => Promise<{meetingId:string;actorId:string;role:MeetingRole}>, identityEnabled = false) {
   let listener: ((projection: Projection) => void) | undefined;
   return {
     action: {
@@ -21,15 +22,14 @@ function clients(current: () => Promise<{meetingId:string;actorId:string;role:Me
       redeem: vi.fn(async () => ({ meetingId, actorId: 'chair-1', role: 'chair' as MeetingRole })),
       signIn: vi.fn(async () => ({ meetingId, actorId: 'delegate-1', role: 'delegate' as MeetingRole })),
       identityConfig: vi.fn(async () => identityEnabled ? { enabled: true as const, foundationBaseUrl: 'https://foundation.example.org' } : { enabled: false as const }),
-      organization: vi.fn(organization),
       revoke: vi.fn(async () => undefined),
       submit: vi.fn<MeetingPageClients['action']['submit']>(async () => ({ accepted: true, events: [] })),
     },
     projection: {
       start: vi.fn(async () => undefined), stop: vi.fn(),
-      subscribe: (next: (projection: Projection) => void) => { listener = next; next({ status: 'live', state, profile, clockOffset: 0 }); return () => undefined; },
+      subscribe: (next: (projection: Projection) => void) => { listener = next; next({ status: 'live', state, profile, info, clockOffset: 0 }); return () => undefined; },
     },
-    end: () => act(() => listener?.({ status: 'ended', state, profile, clockOffset: 0 })),
+    end: () => act(() => listener?.({ status: 'ended', state, profile, info, clockOffset: 0 })),
   } satisfies MeetingPageClients & { end: () => void };
 }
 
@@ -47,14 +47,34 @@ describe('MeetingPage', () => {
     expect(screen.getByRole('button', { name: 'Recess' })).toBeTruthy();
   });
 
-  it('shows the stored organization name and keeps working without one', async () => {
-    const named = render(<MeetingPage meetingId={meetingId} clients={clients(async()=>({meetingId,actorId:'chair-1',role:'chair'}), false, async()=>({did:'did:plc:org',name:'Example Chapter'}))}/>);
+  it('enters by a personal link only when the person asks, and forgets the link after', async () => {
+    const current = vi.fn(unauthenticated);
+    const value = clients(current);
+    render(<MeetingPage meetingId={meetingId} clients={value} linkToken="single-use-secret-token"/>);
+    const enter = screen.getByRole('button', { name: 'Enter meeting' });
+    expect(screen.queryByLabelText('Enrollment token')).toBeNull();
+    expect(value.action.redeem).not.toHaveBeenCalled();
+    await act(async () => enter.click());
+    expect(value.action.redeem).toHaveBeenCalledWith('single-use-secret-token');
     await screen.findByText(/In session/);
-    await screen.findByText('Example Chapter');
-    named.unmount();
-    render(<MeetingPage meetingId={meetingId} clients={clients(async()=>({meetingId,actorId:'chair-1',role:'chair'}), false, async()=>{throw new Error('down')})}/>);
+    value.end();
+    expect(await screen.findByLabelText('Enrollment token')).toBeTruthy();
+  });
+
+  it('lets someone back in when they open their used link on the same device, and nobody else', async () => {
+    const used = async () => { throw new MeetingActionError('ENROLLMENT_INVALID'); };
+    const open = async (current: Parameters<typeof clients>[0]) => {
+      cleanup();
+      const value = clients(current);
+      value.action.redeem = vi.fn(used);
+      render(<MeetingPage meetingId={meetingId} clients={value} linkToken="single-use-secret-token"/>);
+      await act(async () => screen.getByRole('button', { name: 'Enter meeting' }).click());
+    };
+    await open(async () => ({ meetingId, actorId: 'chair-1', role: 'chair' }));
     await screen.findByText(/In session/);
-    expect(screen.queryByText('Example Chapter')).toBeNull();
+    await open(unauthenticated);
+    expect(screen.getByText('This link was already used, or it expired. Ask for a new one.')).toBeTruthy();
+    expect(screen.getByLabelText('Enrollment token')).toBeTruthy();
   });
 
   it('redeems a pasted token, clears it, and logs out', async () => {
@@ -132,7 +152,7 @@ describe('MeetingPage', () => {
 
   it('checks a member out when they leave', async () => {
     const value = clients(async () => ({ meetingId, actorId: 'ana', role: 'delegate' }));
-    value.projection.subscribe = (next) => { next({ status: 'live', profile, clockOffset: 0, state: { ...state, attendance: { ana: { participantId: 'ana', role: 'delegate', checkedIn: true, active: true } } } }); return () => undefined; };
+    value.projection.subscribe = (next) => { next({ status: 'live', profile, info, clockOffset: 0, state: { ...state, attendance: { ana: { participantId: 'ana', role: 'delegate', checkedIn: true, active: true } } } }); return () => undefined; };
     render(<MeetingPage meetingId={meetingId} clients={value}/>);
     for (const name of ['Leave', 'Leave the meeting']) { const button = await screen.findByRole('button', { name }); await act(async () => button.click()); }
     expect(value.action.submit).toHaveBeenCalledWith({ type: 'CheckOutParticipant', participantId: 'ana' }, 2);

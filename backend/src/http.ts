@@ -1,15 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { validateMeetingCommand, validateRulesProfile, type Decision, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
+import { validateMeetingCommand, type Decision } from '@subculture/roberts-rules-meeting-domain';
 import { z } from 'zod';
 import { logFailure } from './log.js';
 import type { PrincipalProvider } from './principal.js';
 import { MeetingServiceError, type MeetingPrincipal, type MeetingSnapshot, type SubmitCommandInput } from './meeting-service.js';
-import { OrganizationLookupUnavailableError, type OrganizationInfo, type OrganizationLookup } from './organization.js';
 import { clearSessionCookie, IdentityInvalidError, sessionCookie, type SessionPrincipalProvider } from './session-principal.js';
 
 export interface MeetingApplication {
-  createMeeting(id: string, profile: RulesProfile, organization?: OrganizationInfo): Promise<void>;
-  organization(id: string): Promise<OrganizationInfo | null>;
   submitCommand(principal: MeetingPrincipal, input: SubmitCommandInput): Promise<Decision>;
   snapshot(id: string): Promise<MeetingSnapshot>;
 }
@@ -17,7 +14,6 @@ export interface MeetingApplication {
 const uuid = z.string().uuid();
 // Proof format is checked by the exchange; any malformed proof is a failed proof (401 IDENTITY_INVALID).
 const identityProofSchema = z.object({ code: z.string().min(1).max(200), verifier: z.string().min(1).max(200) }).strict();
-const organizationDid = z.string().max(256).regex(/^did:[a-z0-9]+:[A-Za-z0-9._:%-]+$/);
 const enrollmentToken = z.string().min(20).max(200);
 const sessionRequestSchema = z.union([
   z.object({ enrollmentToken, identityProof: identityProofSchema.optional() }).strict(),
@@ -35,7 +31,7 @@ function send(response: ServerResponse, status: number, value: unknown) { respon
 
 export type SessionProvider = Pick<SessionPrincipalProvider, 'redeem' | 'signIn' | 'revoke' | 'identityEnabled'>;
 
-export function createHttpHandler(application: MeetingApplication, principals: PrincipalProvider, sessions?: SessionProvider, allowedOrigin='http://localhost:5173', secureCookies=true, foundationBaseUrl?: string, organizations?: OrganizationLookup) {
+export function createHttpHandler(application: MeetingApplication, principals: PrincipalProvider, sessions?: SessionProvider, allowedOrigin='http://localhost:5173', secureCookies=true, foundationBaseUrl?: string) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     try {
       const url = { pathname: (request.url ?? '/').split('?', 1)[0]! };
@@ -62,24 +58,9 @@ export function createHttpHandler(application: MeetingApplication, principals: P
         if(request.headers.origin!==allowedOrigin)throw new HttpError(403,'ORIGIN_FORBIDDEN');if(!sessions)throw new HttpError(503,'AUTHENTICATION_UNAVAILABLE');
         const meetingId=uuid.parse(sessionMatch[1]);await sessions.revoke(request);response.setHeader('set-cookie',clearSessionCookie(meetingId,secureCookies));send(response,204,undefined);return;
       }
-      if (request.method === 'POST' && url.pathname === '/api/meetings') {
-        const principal = await principals.authenticate(request); if (!principal) throw new HttpError(401, 'AUTHENTICATION_REQUIRED');
-        if (principal.role !== 'administrator') throw new HttpError(403, 'ROLE_FORBIDDEN');
-        const parsed = z.object({ id: uuid, profile: z.unknown(), organizationDid: organizationDid.optional() }).strict().parse(await body(request));
-        let profile: RulesProfile; try { profile = validateRulesProfile(parsed.profile) } catch { throw new HttpError(400, 'REQUEST_INVALID') }
-        // With no Foundation configured the DID is kept as given, unchecked and without a name. With one, it must resolve.
-        let organization: OrganizationInfo | undefined = parsed.organizationDid ? { did: parsed.organizationDid, name: null } : undefined;
-        if (organization && organizations) {
-          try { organization = await organizations.resolve(organization.did) ?? undefined; }
-          catch (error) { if (error instanceof OrganizationLookupUnavailableError) throw new HttpError(503, 'FOUNDATION_UNAVAILABLE'); throw error; }
-          if (!organization) throw new HttpError(422, 'ORGANIZATION_UNKNOWN');
-        }
-        await application.createMeeting(parsed.id, profile, organization); send(response, 201, { id: parsed.id, version: 0 }); return;
-      }
       const commandMatch = url.pathname.match(/^\/api\/meetings\/([^/]+)\/commands$/);
       const snapshotMatch = url.pathname.match(/^\/api\/meetings\/([^/]+)\/snapshot$/);
-      const organizationMatch = url.pathname.match(/^\/api\/meetings\/([^/]+)\/organization$/);
-      const meetingId = uuid.parse(commandMatch?.[1] ?? snapshotMatch?.[1] ?? organizationMatch?.[1]);
+      const meetingId = uuid.parse(commandMatch?.[1] ?? snapshotMatch?.[1]);
       const principal = await principals.authenticate(request, meetingId); if (!principal) throw new HttpError(401, 'AUTHENTICATION_REQUIRED');
       if (request.method === 'POST' && commandMatch) {
         if(request.headers.origin!==allowedOrigin)throw new HttpError(403,'ORIGIN_FORBIDDEN');
@@ -90,7 +71,6 @@ export function createHttpHandler(application: MeetingApplication, principals: P
         const decision = await application.submitCommand(principal, { meetingId, commandId: parsed.commandId, expectedVersion: parsed.expectedVersion, command });
         send(response, 200, decision); return;
       }
-      if (request.method === 'GET' && organizationMatch) { send(response, 200, (await application.organization(meetingId)) ?? { did: null, name: null }); return; }
       if (request.method === 'GET' && snapshotMatch) { send(response, 200, await application.snapshot(meetingId)); return; }
       throw new HttpError(404, 'NOT_FOUND');
     } catch (error) {

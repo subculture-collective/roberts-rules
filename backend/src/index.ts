@@ -5,7 +5,6 @@ import { MeetingEventStream } from './event-stream.js';
 import { identityFromEnv } from './identity.js';
 import { logFailure } from './log.js';
 import { MeetingService } from './meeting-service.js';
-import { FoundationOrganizationLookup } from './organization.js';
 import { isWritablePrimary } from './readiness.js';
 import { createApp, getConfig } from './server.js';
 import { SessionPrincipalProvider } from './session-principal.js';
@@ -27,8 +26,6 @@ const app = createApp({
   sessions: principals,
   allowedOrigin,
   foundationBaseUrl: identity?.foundationBaseUrl,
-  // Same Foundation as sign-in; unset means meeting creation does no organization check.
-  organizations: identity ? FoundationOrganizationLookup.forFoundation(identity.foundationBaseUrl) : undefined,
   secureCookies: config.COOKIE_SECURE ?? process.env.NODE_ENV === 'production',
   readiness: () => isWritablePrimary(pool),
 });
