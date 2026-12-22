@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { canonicalStringify, createInitialState, decide, reduce, type Decision, type MeetingCommand, type MeetingRole, type MeetingState, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
+import { canonicalStringify, createInitialState, decide, reduce, type Decision, type MeetingCommand, type MeetingEvent, type MeetingRole, type MeetingState, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
 import type { Pool } from 'pg';
 import { withTransaction } from './db.js';
 import { PostgresMeetingStore } from './meeting-store.js';
@@ -49,6 +49,11 @@ export class MeetingService {
       await store.storeDecision(input.meetingId, input.commandId, hash, decision);
       return decision;
     });
+  }
+
+  /** The journal after a version the caller already applied, in order. */
+  async loadAfter(id: string, version: number): Promise<MeetingEvent[]> {
+    return new PostgresMeetingStore(this.pool).loadEventsAfter(id, version);
   }
 
   async snapshot(id: string): Promise<MeetingState> {

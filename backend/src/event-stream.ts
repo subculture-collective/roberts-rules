@@ -1,35 +1,46 @@
-import type { Server } from 'node:http';
+import type { IncomingMessage, Server } from 'node:http';
+import type { Duplex } from 'node:stream';
 import type { MeetingEvent } from '@subculture/roberts-rules-meeting-domain';
 import { WebSocket, WebSocketServer } from 'ws';
+import { logFailure } from './log.js';
 import type { PrincipalProvider } from './principal.js';
 
-export interface MeetingEventLoader { exists(meetingId: string): Promise<boolean>; loadAfter(meetingId: string, version: number): Promise<MeetingEvent[]> }
-export interface MeetingWakeupSource { subscribe(callback: (meetingId: string) => void): () => void }
-interface ClientState { socket: WebSocket; meetingId: string; cursor: number; alive: boolean; flushing: boolean }
+export interface MeetingEventLoader { loadAfter(meetingId: string, version: number): Promise<MeetingEvent[]> }
+export interface MeetingWakeupSource { subscribe(callback: (meetingId: string | null) => void): () => void }
+interface ClientState { socket: WebSocket; request: IncomingMessage; meetingId: string; cursor: number; alive: boolean; flushing: boolean; dirty: boolean }
+
+/** The session behind this stream expired or was revoked. The browser must sign in again rather than reconnect. */
+export const SESSION_ENDED = 4401;
+const EVENTS_PATH = /^\/api\/meetings\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/events$/i;
 
 export class MeetingEventStream {
-  private readonly server = new WebSocketServer({ noServer: true });
+  // Clients never send data frames, so a small limit is enough.
+  private readonly server = new WebSocketServer({ noServer: true, maxPayload: 1_024 });
   private readonly clients = new Set<ClientState>();
   private readonly unsubscribe: () => void;
   private readonly heartbeat: NodeJS.Timeout;
 
-  constructor(http: Server, private readonly principals: PrincipalProvider, private readonly loader: MeetingEventLoader, wakeups: MeetingWakeupSource) {
-    http.on('upgrade', (request, socket, head) => { void this.upgrade(request, socket, head); });
-    this.unsubscribe = wakeups.subscribe((meetingId) => { for (const client of this.clients) if (client.meetingId === meetingId) void this.flush(client); });
-    this.heartbeat = setInterval(() => this.ping(), 30_000);
+  constructor(http: Server, private readonly principals: PrincipalProvider, private readonly loader: MeetingEventLoader, wakeups: MeetingWakeupSource, heartbeatMs = 30_000) {
+    http.on('upgrade', (request, socket, head) => {
+      socket.on('error', () => socket.destroy());
+      // Nothing awaits this handler, so a rejection here would end the process.
+      this.upgrade(request, socket, head).catch((error: unknown) => { logFailure('stream_upgrade_failed', error); this.reject(socket, 503, 'STREAM_UNAVAILABLE'); });
+    });
+    this.unsubscribe = wakeups.subscribe((meetingId) => { for (const client of this.clients) if (meetingId === null || client.meetingId === meetingId) void this.flush(client); });
+    this.heartbeat = setInterval(() => { for (const client of this.clients) void this.beat(client); }, heartbeatMs);
   }
 
-  private async upgrade(request: Parameters<PrincipalProvider['authenticate']>[0], socket: import('node:stream').Duplex, head: Buffer) {
-    const url = new URL(request.url ?? '/', 'http://localhost');
-    const match = url.pathname.match(/^\/api\/meetings\/([0-9a-f-]+)\/events$/);
-    const after = Number(url.searchParams.get('after') ?? '0');
-    if (!match || !Number.isSafeInteger(after) || after < 0) return this.reject(socket, 400, 'INVALID_EVENT_CURSOR');
-    const meetingId = match[1]!;
+  private async upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+    const [path = '', query = ''] = (request.url ?? '').split('?', 2);
+    const meetingId = path.match(EVENTS_PATH)?.[1];
+    const after = Number(new URLSearchParams(query).get('after') ?? '0');
+    if (!meetingId || !Number.isSafeInteger(after) || after < 0) return this.reject(socket, 400, 'INVALID_EVENT_CURSOR');
+    // A session row references its meeting, so an authenticated principal also proves the meeting exists.
     if (!(await this.principals.authenticate(request, meetingId))) return this.reject(socket, 401, 'AUTHENTICATION_REQUIRED');
-    if (!(await this.loader.exists(meetingId))) return this.reject(socket, 404, 'MEETING_NOT_FOUND');
     this.server.handleUpgrade(request, socket, head, (ws) => {
-      const state: ClientState = { socket: ws, meetingId, cursor: after, alive: true, flushing: false };
+      const state: ClientState = { socket: ws, request, meetingId, cursor: after, alive: true, flushing: false, dirty: false };
       this.clients.add(state);
+      ws.on('error', () => ws.terminate());
       ws.on('pong', () => { state.alive = true; });
       ws.on('message', () => ws.close(1008, 'server-stream-only'));
       ws.on('close', () => this.clients.delete(state));
@@ -38,19 +49,39 @@ export class MeetingEventStream {
     });
   }
 
-  private async flush(client: ClientState) {
-    if (client.flushing || client.socket.readyState !== WebSocket.OPEN) return;
+  /** Sends everything after the client's cursor. A wake-up that arrives while a query is running causes another pass. */
+  private async flush(client: ClientState): Promise<void> {
+    client.dirty = true;
+    if (client.flushing) return;
     client.flushing = true;
     try {
-      for (const event of await this.loader.loadAfter(client.meetingId, client.cursor)) {
-        if (client.socket.bufferedAmount > 262_144) { client.socket.close(1013, 'backpressure'); return; }
-        client.socket.send(JSON.stringify({ type: 'event', meetingId: client.meetingId, version: event.aggregateVersion, event }));
-        client.cursor = event.aggregateVersion;
+      while (client.dirty && client.socket.readyState === WebSocket.OPEN) {
+        client.dirty = false;
+        for (const event of await this.loader.loadAfter(client.meetingId, client.cursor)) {
+          if (client.socket.bufferedAmount > 262_144) { client.socket.close(1013, 'backpressure'); return; }
+          client.socket.send(JSON.stringify({ type: 'event', meetingId: client.meetingId, version: event.aggregateVersion, event }));
+          client.cursor = event.aggregateVersion;
+        }
       }
+    } catch (error) {
+      // The client reconnects with its last applied version and misses nothing.
+      logFailure('stream_flush_failed', error);
+      client.socket.close(1013, 'journal-unavailable');
     } finally { client.flushing = false; }
   }
 
-  private ping() { for (const client of this.clients) { if (!client.alive) { client.socket.close(1013, 'heartbeat-timeout'); continue; } client.alive = false; client.socket.ping(); } }
-  private reject(socket: import('node:stream').Duplex, status: number, code: string) { socket.end(`HTTP/1.1 ${status} Rejected\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n${JSON.stringify({ error: code })}`); }
-  close() { clearInterval(this.heartbeat); this.unsubscribe(); for (const client of this.clients) client.socket.close(1001, 'server-shutdown'); this.server.close(); }
+  /** Drops dead sockets, and closes streams whose session has expired or been revoked since the upgrade. */
+  private async beat(client: ClientState): Promise<void> {
+    if (!client.alive) { client.socket.terminate(); return; }
+    client.alive = false; client.socket.ping();
+    try { if (!(await this.principals.authenticate(client.request, client.meetingId))) client.socket.close(SESSION_ENDED, 'session-ended'); }
+    catch (error) { logFailure('stream_session_check_failed', error); }
+  }
+
+  private reject(socket: Duplex, status: number, code: string): void {
+    if (!socket.writable) { socket.destroy(); return; }
+    socket.end(`HTTP/1.1 ${status} Rejected\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n${JSON.stringify({ error: code })}`);
+  }
+
+  close(): void { clearInterval(this.heartbeat); this.unsubscribe(); for (const client of this.clients) client.socket.close(1001, 'server-shutdown'); this.server.close(); }
 }

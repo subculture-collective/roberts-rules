@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { validateMeetingCommand, type Decision, type MeetingState, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
 import { z } from 'zod';
+import { logFailure } from './log.js';
 import type { PrincipalProvider } from './principal.js';
 import { MeetingServiceError, type MeetingPrincipal, type SubmitCommandInput } from './meeting-service.js';
 import { OrganizationLookupUnavailableError, type OrganizationInfo, type OrganizationLookup } from './organization.js';
@@ -39,7 +40,7 @@ export type SessionProvider = Pick<SessionPrincipalProvider, 'redeem' | 'signIn'
 export function createHttpHandler(application: MeetingApplication, principals: PrincipalProvider, sessions?: SessionProvider, allowedOrigin='http://localhost:5173', secureCookies=true, foundationBaseUrl?: string, organizations?: OrganizationLookup) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     try {
-      const url = new URL(request.url ?? '/', 'http://localhost');
+      const url = { pathname: (request.url ?? '/').split('?', 1)[0]! };
       if (url.pathname === '/api/identity/config' && request.method === 'GET') {
         send(response, 200, sessions?.identityEnabled && foundationBaseUrl ? { enabled: true, foundationBaseUrl } : { enabled: false }); return;
       }
@@ -98,6 +99,7 @@ export function createHttpHandler(application: MeetingApplication, principals: P
       if (error instanceof HttpError) return send(response, error.status, { error: error.code });
       if (error instanceof IdentityInvalidError) return send(response, 401, { error: 'IDENTITY_INVALID' });
       if (error instanceof z.ZodError) return send(response, 400, { error: 'REQUEST_INVALID' });
+      logFailure('request_failed', error, { method: request.method ?? '' });
       send(response, 500, { error: 'INTERNAL_ERROR' });
     }
   };

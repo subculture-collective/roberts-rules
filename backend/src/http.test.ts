@@ -149,7 +149,7 @@ describe('private meeting HTTP boundary', () => {
       const sessions = { identityEnabled: true, redeem: vi.fn(), signIn: vi.fn().mockResolvedValue(issued), revoke: vi.fn() };
       const response = await (await withSessions(sessions)).post({ identityProof: proof });
       expect(response.status).toBe(201);
-      expect(response.headers.get('set-cookie')).toBe(`rr_meeting_session=session-secret; Path=/api/meetings/${meetingId}; HttpOnly; SameSite=Strict; Max-Age=1800; Secure`);
+      expect(response.headers.get('set-cookie')).toBe(`rr_meeting_session=session-secret; Path=/api/meetings/${meetingId}; HttpOnly; SameSite=Strict; Max-Age=43200; Secure`);
       expect(sessions.signIn).toHaveBeenCalledWith(meetingId, proof); expect(sessions.redeem).not.toHaveBeenCalled();
     });
 
