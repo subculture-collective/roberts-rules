@@ -18,9 +18,12 @@ export function defaultRules(quorum: number): RulesProfile {
   };
 }
 
-/** A name as others will read it: one line, without the invisible characters that reorder or hide text. */
+/** What a name looks like, to tell whether two people gave the same one. Invisible characters do not count, though some scripts need them. */
+export const nameKey = (name: string) => name.normalize('NFKC').replace(/\p{Default_Ignorable_Code_Point}/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** A name as others will read it: one line that shows something, without the characters that reorder text. */
 export const personName = z.string().transform((name) => name.normalize('NFC').replace(/\s+/g, ' ').trim())
-  .pipe(z.string().min(1).max(100).regex(/^[^\p{Cc}\u202a-\u202e\u2066-\u2069]*$/u, 'has characters that cannot be shown'));
+  .pipe(z.string().min(1).max(100).regex(/^[^\p{Cc}\u202a-\u202e\u2066-\u2069]*$/u, 'has characters that cannot be shown').refine((name) => /[\p{L}\p{N}]/u.test(nameKey(name)), 'needs a letter or a number'));
 const setupSchema = z.object({
   title: z.string().trim().min(1).max(200),
   chair: personName,

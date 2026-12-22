@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { encode } from 'uqr';
-import type { Admission, JoinRequests, NewPerson } from '../meeting-actions';
+import type { Admission, JoinRequests, NamedSeat, NewPerson } from '../meeting-actions';
 import { Button, controlLook, Field, FormAction, Panel, type FormField } from '../ui';
 import { useFloor } from './context';
 import { roleLabels } from './labels';
@@ -13,6 +13,7 @@ export interface Desk {
   setOpen(open: boolean): Promise<boolean>;
   admit(requestId: string, admission: Admission): Promise<boolean>;
   refuse(requestId: string): Promise<boolean>;
+  refuseAll(): Promise<boolean>;
   add(person: NewPerson): Promise<boolean>;
   remove(participantId: string): Promise<boolean>;
 }
@@ -29,9 +30,12 @@ export function useJoinRequests(load: Desk['load'] | undefined) {
   }, [load]);
   useEffect(() => {
     if (!load) return;
-    void reload();
-    const timer = setInterval(() => void reload(), 4_000);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+    // The next question waits for this answer, or on a slow connection no answer would ever be the latest.
+    const poll = async () => { await reload(); if (!stopped) timer = setTimeout(() => void poll(), 4_000); };
+    void poll();
+    return () => { stopped = true; clearTimeout(timer); };
   }, [load, reload]);
   return { requests: load && requests, reload };
 }
@@ -39,9 +43,23 @@ export function useJoinRequests(load: Desk['load'] | undefined) {
 const seats = ['delegate', 'alternate', 'participant', 'observer'] as const;
 const offices = ['teller', 'parliamentarian', 'secretary', 'chair'] as const;
 
+const runsMeeting = ({ role }: NamedSeat) => role === 'chair' || role === 'secretary';
+function sameName({ role, status }: NamedSeat): string {
+  const place = `a place as ${roleLabels[role].toLowerCase()}`;
+  return { here: `Someone with this name has ${place}, and is here now.`, left: `Someone with this name had ${place}, and left or was removed.`, expected: `Someone with this name has ${place}, and has not arrived yet.` }[status];
+}
+
 export function Joining({ desk, requests, reload }: { desk: Desk; requests: JoinRequests; reload: () => Promise<void> }) {
   const { state, info, me, disabled, name } = useFloor();
   const act = async (done: Promise<boolean>) => { const worked = await done; await reload(); return worked; };
+  // Answering a request removes the button that was pressed. Keyboard focus goes to the next person, or to the line that says nobody waits.
+  const next = useRef<HTMLParagraphElement>(null);
+  const answered = useRef(false);
+  const answer = (done: Promise<boolean>) => act(done.then((worked) => { answered.current = worked; return worked; }));
+  useEffect(() => {
+    if (answered.current && document.activeElement === document.body) next.current?.focus();
+    answered.current = false;
+  }, [requests]);
   const others = [...new Set([...Object.keys(info.names), ...Object.keys(state.attendance)])].filter((id) => id !== me.actorId);
   const personFields = (asked?: string): FormField<'name' | 'seat' | 'alternateFor'>[] => [
     { kind: 'text', name: 'name', label: 'Name', value: asked },
@@ -51,24 +69,25 @@ export function Joining({ desk, requests, reload }: { desk: Desk; requests: Join
   const person = (values: Record<'name' | 'seat' | 'alternateFor', string>): NewPerson => ({ name: values.name, seat: values.seat as NewPerson['seat'], ...(values.seat === 'alternate' && values.alternateFor ? { alternateFor: values.alternateFor } : {}) });
 
   return <Panel title="People joining" anchor="joining">
-    {requests.waiting.length > 0 && <ul className="divide-y divide-line">{requests.waiting.map(({ id, name: asked }) => {
-      const known = others.find((participantId) => info.names[participantId]?.toLowerCase() === asked.toLowerCase());
+    {requests.waiting.length > 0 && <ul className="divide-y divide-line">{requests.waiting.map(({ id, name: asked, seat }, index) => {
+      const mine = seat?.participantId === me.actorId;
       return <li key={id} className="space-y-2 py-3 first:pt-0">
-        <p className="font-bold [overflow-wrap:anywhere]">{asked}</p>
-        {known && <p className="text-sm">Someone with this name is already in the meeting. If this is the same person on another device, let them back in. Their earlier device is signed out.</p>}
+        <p ref={index === 0 ? next : undefined} tabIndex={-1} className="font-bold [overflow-wrap:anywhere]">{asked}</p>
+        {seat && <p className="text-sm">{mine ? 'This is your own name. Refuse them, or let them in under another name with “Other choices”.' : `${sameName(seat)} If this is the same person, let them back in. That signs out any device they used before.`}</p>}
         <div className="flex flex-wrap gap-2">
-          {known ? <Button look="main" disabled={disabled} aria-label={`Let back in: ${asked}`} onClick={() => void act(desk.admit(id, { participantId: known }))}>Let back in</Button>
-            : <Button look="main" disabled={disabled} aria-label={`Let in as a voting member: ${asked}`} onClick={() => void act(desk.admit(id, { name: asked, seat: 'delegate' }))}>Let in as a voting member</Button>}
-          <Button disabled={disabled} aria-label={`Refuse: ${asked}`} onClick={() => void act(desk.refuse(id))}>Refuse</Button>
+          {!seat && <Button look="main" disabled={disabled} aria-label={`Let in as a voting member: ${asked}`} onClick={() => void answer(desk.admit(id, { name: asked, seat: 'delegate' }))}>Let in as a voting member</Button>}
+          {seat && !mine && <Button look={runsMeeting(seat) ? 'plain' : 'main'} disabled={disabled} aria-label={`Let back in as ${roleLabels[seat.role].toLowerCase()}: ${asked}`} onClick={() => void answer(desk.admit(id, { participantId: seat.participantId }))}>Let back in as {roleLabels[seat.role].toLowerCase()}</Button>}
+          <Button disabled={disabled} aria-label={`Refuse: ${asked}`} onClick={() => void answer(desk.refuse(id))}>Refuse</Button>
           <FormAction label="Other choices" submitLabel="Let in" disabled={disabled} fields={[
             ...personFields(asked),
             { kind: 'choice', name: 'office', label: 'Office', options: [{ value: '', label: 'None' }, ...offices.map((value) => ({ value, label: roleLabels[value] }))] },
             { kind: 'choice', name: 'back', label: 'Coming back?', hint: 'Choose someone here to give this person that place instead, with the role it had. The choices above then do not count.', options: [{ value: '', label: 'No, a new person' }, ...others.map((participantId) => ({ value: participantId, label: name(participantId) }))] },
-          ]} onSubmit={({ office, back, ...values }) => act(desk.admit(id, back ? { participantId: back } : { ...person(values), ...(office ? { office: office as 'teller' } : {}) }))}/>
+          ]} onSubmit={({ office, back, ...values }) => answer(desk.admit(id, back ? { participantId: back } : { ...person(values), ...(office ? { office: office as 'teller' } : {}) }))}/>
         </div>
       </li>;
     })}</ul>}
-    <p>{requests.open ? `Anyone with the meeting link can ask to join.${requests.waiting.length ? '' : ' Nobody is waiting.'}` : 'Nobody new can ask to join.'}</p>
+    {requests.waiting.length > 1 && <FormAction label="Refuse everyone waiting" submitLabel={`Refuse all ${requests.waiting.length}`} note="Use this when someone fills the list with made-up names. Stop new requests first if they keep coming. Anyone refused can ask again." disabled={disabled} fields={[]} onSubmit={() => answer(desk.refuseAll())}/>}
+    <p ref={requests.waiting.length === 0 ? next : undefined} tabIndex={-1}>{requests.open ? `Anyone with the meeting link can ask to join.${requests.waiting.length ? '' : ' Nobody is waiting.'}` : 'Nobody new can ask to join.'}</p>
     <Button look={requests.open ? 'plain' : 'main'} disabled={disabled} onClick={() => void act(desk.setOpen(!requests.open))}>{requests.open ? 'Stop new requests' : 'Let people ask to join'}</Button>
     <MeetingLink link={desk.link}/>
     <FormAction label="Add someone without a device" submitLabel="Add" note="They count toward quorum, but they cannot vote here." disabled={disabled} fields={personFields()} onSubmit={(values) => act(desk.add(person(values)))}/>

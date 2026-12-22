@@ -3,20 +3,22 @@ import type { Decision, MeetingCommand } from '@subculture/roberts-rules-meeting
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { migrate } from './db.js';
+import { issueEnrollment } from './enrollment-cli.js';
 import { MeetingJoining } from './joining.js';
 import { MeetingService } from './meeting-service.js';
 import { defaultRules, personName, setUpMeeting } from './meeting-setup.js';
 import { createApp } from './server.js';
 import { SessionPrincipalProvider } from './session-principal.js';
+import { PostgresSessionStore } from './session-store.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const origin = 'https://meetings.example.org';
 
 describe('personName', () => {
-  it('keeps names from everywhere and refuses text that would fool a reader', () => {
+  it('keeps names from everywhere and refuses text that would fool a reader or show nothing', () => {
     for (const name of ['Ana Ruiz', 'Nguyễn Thị Minh', "Siobhán O'Neil", '李雷', 'علی‌رضا']) expect(personName.parse(name)).toBe(name.normalize('NFC'));
     expect(personName.parse('  Ana \n Ruiz ')).toBe('Ana Ruiz');
-    for (const name of ['', '   ', 'x'.repeat(101), 'Ana\u202eziuR', 'Ana\u0000']) expect(personName.safeParse(name).success).toBe(false);
+    for (const name of ['', '   ', 'x'.repeat(101), 'Ana\u202eziuR', 'Ana\u0000', '\u200b', '\u2060\u3164', '\u2800', '...']) expect(personName.safeParse(name).success).toBe(false);
   });
 });
 
@@ -50,6 +52,17 @@ describe.skipIf(!databaseUrl)('joining a meeting', () => {
   }
   const asked = async (name: string) => { const browser = new Browser(); expect((await browser.ask(name)).status).toBe(201); return browser; };
   const admitted = async (name: string, admission: object = { seat: 'delegate' }) => { const browser = await asked(name); expect((await secretary.answer(name, { admit: { name, ...admission } })).body).toMatchObject({ accepted: true }); return browser; };
+  /** Runs changes that all arrive while the meeting is busy, in this order, and then lets them go on. */
+  async function whileBusy<T>(...changes: (() => Promise<T>)[]): Promise<T[]> {
+    const other = await pool.connect();
+    try {
+      await other.query('BEGIN'); await other.query('SELECT 1 FROM meetings WHERE id=$1 FOR UPDATE', [meetingId]);
+      const results = [];
+      for (const change of changes) { results.push(change()); await new Promise((resolve) => setTimeout(resolve, 100)); }
+      await other.query('COMMIT');
+      return await Promise.all(results);
+    } finally { other.release(); }
+  }
   const idOf = async (name: string) => Object.entries((await service.snapshot(meetingId)).info.names).find(([, value]) => value === name)![0];
 
   beforeAll(async () => { await migrate(pool); await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve)); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; });
@@ -156,10 +169,80 @@ describe.skipIf(!databaseUrl)('joining a meeting', () => {
     expect(await principals.redeem(unopened, new URL(officers[1]!.url).hash.replace('#token=', ''))).toBeNull();
   });
 
+  it('stops a removed person at once, also in what they had already sent', async () => {
+    const ana = await admitted('Ana'); await asked('Ben');
+    const id = await idOf('Ana');
+    const [removed, command] = await whileBusy(() => secretary.call('DELETE', `/people/${id}`), () => ana.call('POST', '/commands', { commandId: 'late', expectedVersion: 0, command: { type: 'CheckInParticipant', participantId: id, participantRole: 'delegate' } }));
+    expect([removed!.status, command!.status]).toEqual([200, 401]);
+    // Two officers who remove each other: one of them was first.
+    const request = (await secretary.waiting()).waiting[0]!.id;
+    const answers = await whileBusy(
+      () => chair.call('DELETE', '/people/secretary-1'), () => secretary.call('DELETE', '/people/chair-1'), () => secretary.call('PUT', '/join-requests', { open: false }), () => secretary.call('DELETE', '/join-requests'),
+      () => secretary.call('POST', '/people', { name: 'Cam', seat: 'delegate' }), () => secretary.call('POST', `/join-requests/${request}`, { refuse: true }), () => secretary.call('POST', `/join-requests/${request}`, { admit: { name: 'Ben', seat: 'delegate', office: 'chair' } }));
+    expect(answers.map(({ status }) => status)).toEqual([200, 401, 401, 401, 401, 401, 401]);
+    expect(await chair.waiting()).toMatchObject({ open: true, waiting: [{ name: 'Ben' }] });
+  });
+
+  it('gives one person one seat when they change their name as they are let in', async () => {
+    const ana = await asked('Ana'); const { id } = (await secretary.waiting()).waiting[0]!;
+    const [admission, rename] = await whileBusy(() => secretary.call('POST', `/join-requests/${id}`, { admit: { name: 'Ana', seat: 'delegate' } }), () => ana.ask('Ana Ruiz'));
+    expect(admission!.body).toMatchObject({ accepted: true }); expect(rename!.body).toEqual({ error: 'ALREADY_ADMITTED' });
+    expect((await secretary.waiting()).waiting).toEqual([]); expect((await service.snapshot(meetingId)).state.quorum.present).toBe(1);
+  });
+
+  it('removes someone who is just entering with a token, without a deadlock', async () => {
+    const link = await setUpMeeting(pool, origin, { title: 'T', chair: 'Rosa', secretary: 'Eugene', rules: defaultRules(2) });
+    ({ meetingId } = link);
+    const enrollmentToken = new URL(link.officers[1]!.url).hash.replace('#token=', '');
+    const joining = new MeetingJoining(pool, service);
+    const late = new Browser();
+    const [removed, entry] = await whileBusy<unknown>(() => joining.remove({ actorId: 'chair-1', role: 'chair' }, meetingId, 'secretary-1'), () => late.call('POST', '/session', { enrollmentToken }));
+    expect(removed).toMatchObject({ accepted: true }); expect(entry).toMatchObject({ status: 401, body: { error: 'ENROLLMENT_INVALID' } });
+  });
+
+  it('tells the officer which place a name belongs to', async () => {
+    const ana = await admitted('Ana Ruiz'); await ana.command({ type: 'CheckOutParticipant', participantId: await idOf('Ana Ruiz') });
+    await admitted('Ben', { seat: 'delegate', office: 'teller' });
+    await ana.call('DELETE', '/session');
+    for (const name of ['ROSA', 'Ana  Ruiz', 'B\u200ben', 'New']) { clock += 1; await asked(name); }
+    const seat = async (name: string, role: string, status: string) => ({ participantId: await idOf(name), role, status });
+    expect((await secretary.waiting()).waiting).toMatchObject([
+      { name: 'ROSA', seat: await seat('Rosa', 'chair', 'here') }, { name: 'Ana Ruiz', seat: await seat('Ana Ruiz', 'delegate', 'left') }, { name: 'B\u200ben', seat: await seat('Ben', 'teller', 'here') }, { name: 'New' }]);
+    expect((await secretary.waiting()).waiting[3]).not.toHaveProperty('seat');
+    expect((await secretary.answer('B\u200ben', { admit: { name: 'B\u200ben', seat: 'delegate' } })).body).toEqual({ error: 'NAME_TAKEN' });
+  });
+
+  it('uses up an unused link when it gives the place to someone at the door', async () => {
+    const meeting = await setUpMeeting(pool, origin, { title: 'T', chair: 'Rosa', secretary: 'Eugene', rules: defaultRules(2) });
+    ({ meetingId } = meeting);
+    const [chairToken, secretaryToken] = meeting.officers.map(({ url }) => new URL(url).hash.replace('#token=', ''));
+    await secretary.call('POST', '/session', { enrollmentToken: secretaryToken }); await secretary.call('PUT', '/join-requests', { open: true });
+    const rosa = await asked('Rosa');
+    expect((await secretary.waiting()).waiting).toMatchObject([{ seat: { participantId: 'chair-1', role: 'chair', status: 'expected' } }]);
+    await secretary.answer('Rosa', { admit: { participantId: 'chair-1' } });
+    expect(await rosa.session()).toMatchObject({ role: 'chair' });
+    expect((await new Browser().call('POST', '/session', { enrollmentToken: chairToken })).body).toEqual({ error: 'ENROLLMENT_INVALID' });
+  });
+
+  it('forgets the request of someone who got in with a token instead', async () => {
+    const rosa = await asked('Rosa');
+    const enrollmentToken = await issueEnrollment(new PostgresSessionStore(pool), { meetingId, participantId: 'chair-1', role: 'chair', ttlMinutes: 10 });
+    expect((await rosa.call('POST', '/session', { enrollmentToken })).status).toBe(201);
+    expect((await secretary.waiting()).waiting).toEqual([]);
+  });
+
+  it('refuses everyone who waits at once, so that a flooded queue has room again', async () => {
+    const ana = await asked('Ana'); await asked('Bot');
+    expect((await secretary.call('DELETE', '/join-requests')).status).toBe(200);
+    expect(await ana.look()).toMatchObject({ request: 'refused' });
+    await ana.ask('Ana');
+    expect((await secretary.waiting()).waiting).toMatchObject([{ name: 'Ana' }]);
+  });
+
   it('leaves the door to the chair and the secretary', async () => {
     const ana = await admitted('Ana'); await asked('Ben');
     const { id } = (await secretary.waiting()).waiting[0]!;
-    const calls: [string, string, unknown?][] = [['GET', '/join-requests'], ['PUT', '/join-requests', { open: false }], ['POST', `/join-requests/${id}`, { admit: { name: 'Ben', seat: 'delegate' } }], ['POST', '/people', { name: 'Cam', seat: 'delegate' }], ['DELETE', '/people/chair-1']];
+    const calls: [string, string, unknown?][] = [['GET', '/join-requests'], ['PUT', '/join-requests', { open: false }], ['DELETE', '/join-requests'], ['POST', `/join-requests/${id}`, { admit: { name: 'Ben', seat: 'delegate' } }], ['POST', '/people', { name: 'Cam', seat: 'delegate' }], ['DELETE', '/people/chair-1']];
     for (const [method, path, body] of calls) {
       expect((await ana.call(method, path, body)).body).toEqual({ error: 'ROLE_FORBIDDEN' });
       expect((await new Browser().call(method, path, body)).body).toEqual({ error: 'AUTHENTICATION_REQUIRED' });

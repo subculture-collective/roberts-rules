@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { MeetingIdentity } from './MeetingPage';
 import { MeetingActionError, type IdentityConfig, type JoinView, type MeetingActionClient, type SessionInfo } from './meeting-actions';
-import { Button, controlLook, Field, Notice } from './ui';
+import { Button, controlLook, Field, FormAction, Notice } from './ui';
 
 type EntrancePort = Pick<MeetingActionClient, 'current' | 'redeem' | 'identityConfig' | 'join' | 'askToJoin'>;
 interface EntranceProps {
@@ -42,7 +42,7 @@ export function Entrance({ meetingId, action, identity, linkToken, onLinkSpent, 
 
   if (missing) return <Page title="There is no meeting at this link"><p>Check that you have the whole link, or ask the person who sent it.</p></Page>;
   return <Page title={view?.title ?? 'Enter the meeting'} organizationName={view?.organizationName}>
-    {message && <div role="status"><Notice>{message}</Notice></div>}
+    <div role="status">{message && <Notice>{message}</Notice>}</div>
     {linkToken
       ? <TokenForm {...{ meetingId, action, identity, linkToken, onLinkSpent, onMessage, onSignedIn }}/>
       : <>
@@ -64,33 +64,39 @@ function Page({ title, organizationName, children }: { title: string; organizati
 
 function Ask({ view, action, onMessage, onAsked }: { view: JoinView; action: EntrancePort; onMessage: (message?: string) => void; onAsked: () => void }) {
   const [pending, setPending] = useState(false);
-  const [renaming, setRenaming] = useState(false);
-  async function ask(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
+  async function ask(name: string): Promise<boolean> {
     onMessage(undefined);
     setPending(true);
-    try { await action.askToJoin(name); setRenaming(false); }
+    try { await action.askToJoin(name); return true; }
     catch (error) {
       const reasons: Record<string, string> = {
         JOINING_CLOSED: 'The meeting just stopped letting people in.', JOINING_FULL: 'Too many people are waiting. Try again in a few minutes.', REQUEST_INVALID: 'That name cannot be shown. Write it another way.',
       };
-      onMessage(reasons[codeOf(error) ?? ''] ?? failed(error));
+      // Someone let them in just now, and the next look at the door takes them inside.
+      if (codeOf(error) !== 'ALREADY_ADMITTED') onMessage(reasons[codeOf(error) ?? ''] ?? failed(error));
+      return false;
     } finally { setPending(false); onAsked(); }
   }
-  if (view.doors === 'over') return <p className="text-lg">This meeting has ended.</p>;
-  if (view.request === 'waiting' && !renaming) return <div role="status" className="space-y-4 rounded-lg border-2 border-ink bg-surface-raised p-4">
-    <p className="text-lg">You asked to join as <strong className="[overflow-wrap:anywhere]">{view.name}</strong>.</p>
-    <p>The chair or the secretary will let you in. Keep this page open.</p>
-    <Button onClick={() => setRenaming(true)}>Change my name</Button>
-  </div>;
+  const nameHint = 'Use the name people here know you by. Everyone in the meeting will see it.';
+  const open = view.doors === 'open';
+  const waiting = view.request === 'waiting' && view.doors !== 'over';
+  // One status region that stays on the page, so that screen readers announce each change in it.
   return <div className="space-y-4">
-    {view.request === 'refused' && <Notice tone="danger">You were not let in. If that seems wrong, talk to the people running the meeting.</Notice>}
-    {view.doors === 'closed' ? <p role="status" className="text-lg">The meeting is not letting people in right now. Keep this page open. It changes when they do.</p>
-      : <form className="space-y-4" onSubmit={(event) => void ask(event)}>
-        <Field label="Your name" hint="Use the name people here know you by. Everyone in the meeting will see it.">{(id) => <input id={id} name="name" type="text" autoComplete="name" required maxLength={100} pattern=".*\S.*" defaultValue={view.name ?? ''} className={controlLook}/>}</Field>
+    <div role="status">
+      {view.doors === 'over' ? <p className="text-lg">This meeting has ended.</p>
+        : waiting ? <div className="space-y-4 rounded-lg border-2 border-ink bg-surface-raised p-4">
+          <p className="text-lg">You asked to join as <strong className="[overflow-wrap:anywhere]">{view.name}</strong>.</p>
+          <p>The chair or the secretary will let you in. Keep this page open.</p>
+        </div>
+          : <>{view.request === 'refused' && <Notice tone="danger">You were not let in. If that seems wrong, talk to the people running the meeting.</Notice>}
+            {!open && <p className="mt-4 text-lg first:mt-0">The meeting is not letting people in right now. Keep this page open. It changes when they do.</p>}</>}
+    </div>
+    {open && (waiting
+      ? <FormAction label="Change my name" submitLabel="Ask with this name" disabled={pending} fields={[{ kind: 'text', name: 'name', label: 'Your name', hint: nameHint, value: view.name ?? '' }]} onSubmit={({ name }) => ask(name)}/>
+      : <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void ask(String(new FormData(event.currentTarget).get('name') ?? '').trim()); }}>
+        <Field label="Your name" hint={nameHint}>{(id) => <input id={id} name="name" type="text" autoComplete="name" required maxLength={100} pattern=".*\S.*" defaultValue={view.name ?? ''} className={controlLook}/>}</Field>
         <Button type="submit" look="main" disabled={pending}>Ask to join</Button>
-      </form>}
+      </form>)}
   </div>;
 }
 

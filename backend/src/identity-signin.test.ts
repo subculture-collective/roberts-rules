@@ -47,7 +47,7 @@ integration('Foundation identity seat links (ADR 0009)', () => {
     expect(signedIn.principal).toEqual({ actorId: 'delegate-1', role: 'delegate' });
     expect(Date.parse(signedIn.expiresAt) - Date.now()).toBeGreaterThan(29 * 60_000);
     expect(Date.parse(signedIn.expiresAt) - Date.now()).toBeLessThanOrEqual(30 * 60_000);
-    await expect(provider.authenticate(cookieRequest(signedIn.token), meetingId)).resolves.toEqual({ actorId: 'delegate-1', role: 'delegate' });
+    await expect(provider.authenticate(cookieRequest(signedIn.token), meetingId)).resolves.toMatchObject({ actorId: 'delegate-1', role: 'delegate' });
     await expect(provider.authenticate(cookieRequest(signedIn.token), otherMeetingId)).resolves.toBeNull();
     await provider.revoke(cookieRequest(signedIn.token));
     await expect(provider.authenticate(cookieRequest(signedIn.token), meetingId)).resolves.toBeNull();

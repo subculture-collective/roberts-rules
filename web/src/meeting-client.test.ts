@@ -75,6 +75,9 @@ describe('MeetingProjectionClient', () => {
   it('ends without reconnecting when the server says the session is over', async () => {
     await client.start(); sockets[0]!.onopen?.(); sockets[0]!.onclose?.({ code: 4401 });
     expect(last().status).toBe('ended'); expect(scheduled).toEqual([]);
+    // Someone who gets back in follows the meeting afresh.
+    client.stop(); const again = vi.fn(); client.subscribe(again);
+    expect(again).toHaveBeenCalledExactlyOnceWith({ status: 'connecting', clockOffset: 0 });
   });
 
   it('learns from the next snapshot that a refused reconnection means the session is over', async () => {

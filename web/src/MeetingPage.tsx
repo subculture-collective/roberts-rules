@@ -11,7 +11,7 @@ const meetingPath = /^\/meetings\/([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89a
 
 export function meetingIdFromPath(pathname: string): string | null { return pathname.match(meetingPath)?.[1] ?? null; }
 
-type ActionPort = Pick<MeetingActionClient, 'current' | 'redeem' | 'signIn' | 'identityConfig' | 'revoke' | 'submit' | 'join' | 'askToJoin' | 'joinRequests' | 'setDoors' | 'admit' | 'refuse' | 'addPerson' | 'removePerson'>;
+type ActionPort = Pick<MeetingActionClient, 'current' | 'redeem' | 'signIn' | 'identityConfig' | 'revoke' | 'submit' | 'join' | 'askToJoin' | 'joinRequests' | 'setDoors' | 'admit' | 'refuse' | 'refuseAll' | 'addPerson' | 'removePerson'>;
 type ProjectionPort = Pick<MeetingProjectionClient, 'start' | 'stop' | 'subscribe'>;
 export interface MeetingPageClients { action: ActionPort; projection: ProjectionPort }
 /** The Foundation return settled by main before render, and a way to start a new handoff. */
@@ -120,6 +120,7 @@ function LiveMeeting({ meetingId, clients, session, onSignedOut }: { meetingId: 
     setOpen: (open) => attempt(() => clients.action.setDoors(open)),
     admit: (id, admission) => attempt(() => clients.action.admit(id, admission)),
     refuse: (id) => attempt(() => clients.action.refuse(id)),
+    refuseAll: () => attempt(() => clients.action.refuseAll()),
     add: (person) => attempt(() => clients.action.addPerson(person)),
     remove: (participantId) => attempt(() => clients.action.removePerson(participantId)),
   };

@@ -53,21 +53,20 @@ export function createHttpHandler(application: MeetingApplication, principals: P
     const principal = await principals.authenticate(request, meetingId);
     if (action === 'GET join') { send(response, 200, { admitted: principal !== null, ...await joining.look(meetingId, readSessionToken(request)) }); return true; }
     if (action === 'POST join') {
-      // A new cookie would sign this browser out of the seat it has.
-      if (principal) throw new HttpError(409, 'ALREADY_ADMITTED');
       const token = await joining.ask(meetingId, askSchema.parse(await body(request)).name, readSessionToken(request));
       response.setHeader('set-cookie', sessionCookie(meetingId, token, secureCookies)); send(response, 201, {}); return true;
     }
     if (!principal) throw new HttpError(401, 'AUTHENTICATION_REQUIRED');
     if (principal.role !== 'chair' && principal.role !== 'secretary') throw new HttpError(403, 'ROLE_FORBIDDEN');
     if (action === 'GET join-requests') { send(response, 200, await joining.requests(meetingId)); return true; }
-    if (action === 'PUT join-requests') { await joining.setOpen(meetingId, doorsSchema.parse(await body(request)).open); send(response, 200, {}); return true; }
+    if (action === 'PUT join-requests') { await joining.setOpen(principal, meetingId, doorsSchema.parse(await body(request)).open); send(response, 200, {}); return true; }
+    if (action === 'DELETE join-requests') { await joining.refuseAll(principal, meetingId); send(response, 200, {}); return true; }
     if (action === 'POST people') { send(response, 200, await joining.addPerson(principal, meetingId, personSchema.parse(await body(request)))); return true; }
     if (action === 'DELETE people/:id') { send(response, 200, await joining.remove(principal, meetingId, participantId.parse(decodeURIComponent(item!)))); return true; }
     if (action === 'POST join-requests/:id') {
       const answer = answerSchema.parse(await body(request));
       if ('admit' in answer) send(response, 200, await joining.admit(principal, meetingId, uuid.parse(item), answer.admit));
-      else { await joining.refuse(meetingId, uuid.parse(item)); send(response, 200, {}); }
+      else { await joining.refuse(principal, meetingId, uuid.parse(item)); send(response, 200, {}); }
       return true;
     }
     return false;
@@ -92,6 +91,7 @@ export function createHttpHandler(application: MeetingApplication, principals: P
         let redeemed;
         if('enrollmentToken' in parsed){redeemed=await sessions.redeem(meetingId,parsed.enrollmentToken,parsed.identityProof);if(!redeemed)throw new HttpError(401,'ENROLLMENT_INVALID');}
         else redeemed=await sessions.signIn(meetingId,parsed.identityProof);
+        await joining?.withdraw(meetingId,readSessionToken(request));
         response.setHeader('set-cookie',sessionCookie(meetingId,redeemed.token,secureCookies));send(response,201,{meetingId,actorId:redeemed.principal.actorId,role:redeemed.principal.role,expiresAt:redeemed.expiresAt});return;
       }
       if(sessionMatch&&request.method==='DELETE'){
@@ -115,6 +115,7 @@ export function createHttpHandler(application: MeetingApplication, principals: P
       if (request.method === 'GET' && snapshotMatch) { send(response, 200, await application.snapshot(meetingId)); return; }
       throw new HttpError(404, 'NOT_FOUND');
     } catch (error) {
+      if (error instanceof MeetingServiceError && error.code === 'SESSION_ENDED') return send(response, 401, { error: 'AUTHENTICATION_REQUIRED' });
       if (error instanceof MeetingServiceError) return send(response, error.code === 'MEETING_NOT_FOUND' ? 404 : 409, { error: error.code });
       if (error instanceof HttpError) return send(response, error.status, { error: error.code });
       if (error instanceof JoiningError) return send(response, error.code === 'JOINING_FULL' ? 429 : 409, { error: error.code });

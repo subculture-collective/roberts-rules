@@ -2,6 +2,7 @@ import type { MeetingRole } from '@subculture/roberts-rules-meeting-domain';
 import type { Pool, PoolClient } from 'pg';
 
 export interface MeetingSession { meetingId: string; participantId: string; role: MeetingRole; expiresAt: string }
+export interface SeatAccess { role: MeetingRole; used: boolean; live: boolean }
 export interface ActiveSession extends MeetingSession { createdAt: string }
 
 export class PostgresSessionStore {
@@ -29,12 +30,18 @@ export class PostgresSessionStore {
     await this.client.query('INSERT INTO meeting_sessions (token_hash,meeting_id,participant_id,role,expires_at) VALUES ($1,$2,$3,$4,$5)', [tokenHash, session.meetingId, session.participantId, session.role, session.expiresAt]);
   }
 
-  /** The role the seat last had access with, or was last given a token for. */
-  async findLastRole(meetingId: string, participantId: string): Promise<MeetingRole | null> {
-    const result = await this.client.query<{ role: MeetingRole }>(
-      `SELECT role FROM (SELECT role, created_at FROM meeting_sessions WHERE meeting_id=$1 AND participant_id=$2
-       UNION ALL SELECT role, created_at FROM meeting_enrollments WHERE meeting_id=$1 AND participant_id=$2) AS access ORDER BY created_at DESC LIMIT 1`, [meetingId, participantId]);
-    return result.rows[0]?.role ?? null;
+  /** The role each seat last had access with, or was last given a token for, and whether anyone has used that access. */
+  async findAccess(meetingId: string, participantIds: readonly string[], now: string): Promise<Map<string, SeatAccess>> {
+    const result = await this.client.query<SeatAccess & { participant_id: string }>(
+      `SELECT participant_id, (array_agg(role ORDER BY created_at DESC))[1] AS role, bool_or(used) AS used, bool_or(live) AS live FROM (
+         SELECT participant_id, role, created_at, true AS used, revoked_at IS NULL AND expires_at > $3 AS live FROM meeting_sessions WHERE meeting_id=$1 AND participant_id=ANY($2)
+         UNION ALL SELECT participant_id, role, created_at, false, false FROM meeting_enrollments WHERE meeting_id=$1 AND participant_id=ANY($2)
+       ) AS access GROUP BY participant_id`, [meetingId, participantIds, now]);
+    return new Map(result.rows.map(({ participant_id, role, used, live }) => [participant_id, { role, used, live }]));
+  }
+
+  async isRevoked(tokenHash: string): Promise<boolean> {
+    return (await this.client.query('SELECT 1 FROM meeting_sessions WHERE token_hash=$1 AND revoked_at IS NULL', [tokenHash])).rowCount === 0;
   }
 
   /** Ends every session of one seat. */

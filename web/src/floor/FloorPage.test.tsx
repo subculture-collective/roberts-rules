@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createInitialState, decide, reduce, type MeetingCommand, type MeetingRole, type MeetingState, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JoinRequests } from '../meeting-actions';
 import { FloorPage } from './FloorPage';
 import type { Desk } from './Joining';
@@ -16,7 +16,7 @@ const roles: Record<string, MeetingRole> = { chair: 'chair', secretary: 'secreta
 let requests: JoinRequests;
 let asked: unknown[][];
 const record = (kind: string) => async (...args: unknown[]) => { asked.push([kind, ...args]); return true; };
-const desk: Desk = { link: 'https://meetings.example.org/meetings/m', load: async () => requests, setOpen: record('setOpen'), admit: record('admit'), refuse: record('refuse'), add: record('add'), remove: record('remove') };
+const desk: Desk = { link: 'https://meetings.example.org/meetings/m', load: async () => requests, setOpen: record('setOpen'), admit: record('admit'), refuse: record('refuse'), refuseAll: record('refuseAll'), add: record('add'), remove: record('remove') };
 const info = { title: null, organizationName: 'Example Chapter', names: {} };
 
 let state: MeetingState;
@@ -26,7 +26,7 @@ let refused: string[];
 let page: ReturnType<typeof render>;
 
 /** The page as one person sees it, with the real rules deciding every command. */
-const view = () => <FloorPage desk={desk} state={state} profile={rules} me={{ actorId: viewer, role: roles[viewer]! }} info={info} clockOffset={0} disabled={false}
+const view = (at: Desk = desk) => <FloorPage desk={at} state={state} profile={rules} me={{ actorId: viewer, role: roles[viewer]! }} info={info} clockOffset={0} disabled={false}
   connection="live" onDismiss={() => undefined} onLeave={async () => true} send={async (command) => as(viewer, command)}/>;
 function as(actorId: string, command: MeetingCommand): boolean {
   count += 1;
@@ -162,12 +162,39 @@ describe('FloorPage', () => {
   });
 
   it('offers the seat back to someone who asks again under their name', async () => {
-    requests = { open: true, waiting: [{ id: 'r1', name: 'ANA RUIZ', askedAt: '' }] };
-    page = render(<FloorPage desk={desk} state={state} profile={rules} info={{ ...info, names: { ana: 'Ana Ruiz' } }} me={{ actorId: 'secretary', role: 'secretary' }}
-      clockOffset={0} disabled={false} connection="live" onDismiss={() => undefined} onLeave={async () => true} send={async () => false}/>);
-    await screen.findByText('1 person is waiting to join');
-    await press('Let back in: ANA RUIZ');
-    expect(asked).toEqual([['admit', 'r1', { participantId: 'ana' }]]);
+    requests = { open: true, waiting: [
+      { id: 'r1', name: 'ANA RUIZ', askedAt: '', seat: { participantId: 'ana', role: 'delegate', status: 'left' } }, { id: 'r2', name: 'Rosa', askedAt: '', seat: { participantId: 'chair', role: 'chair', status: 'here' } },
+      { id: 'r3', name: 'Eugene', askedAt: '', seat: { participantId: 'secretary', role: 'secretary', status: 'here' } }] };
+    look('secretary');
+    await screen.findByText('3 people are waiting to join');
+    expect(screen.getByText(/had a place as voting member, and left or was removed/)).toBeTruthy();
+    expect(screen.getByText(/has a place as chair, and is here now/)).toBeTruthy();
+    expect(screen.getByText(/This is your own name/)).toBeTruthy(); expect(button(/^Let.*: Eugene/)).toBeNull();
+    await press('Let back in as voting member: ANA RUIZ'); await press('Let back in as chair: Rosa');
+    expect(asked).toEqual([['admit', 'r1', { participantId: 'ana' }], ['admit', 'r2', { participantId: 'chair' }]]);
+  });
+
+  it('keeps keyboard focus at the door while people are let in or refused', async () => {
+    const [dee, eli, fay] = ['Dee', 'Eli', 'Fay'].map((name) => ({ id: name, name, askedAt: '' }));
+    requests = { open: true, waiting: [dee!, eli!, fay!] };
+    look('secretary'); await screen.findByText('3 people are waiting to join');
+    screen.getByRole('button', { name: 'Let in as a voting member: Dee' }).focus();
+    requests = { open: true, waiting: [eli!, fay!] }; await press('Let in as a voting member: Dee');
+    expect(document.activeElement?.textContent).toBe('Eli');
+    await press('Refuse everyone waiting'); requests = { open: true, waiting: [] }; await press('Refuse all 2');
+    expect(asked.at(-1)).toEqual(['refuseAll']); expect(document.activeElement?.textContent).toContain('Nobody is waiting.');
+  });
+
+  it('shows who waits when each answer takes longer than the pause between questions', async () => {
+    vi.useFakeTimers();
+    try {
+      requests = { open: true, waiting: [{ id: 'r1', name: 'Dee', askedAt: '' }] };
+      const load = vi.fn(async () => { await new Promise((resolve) => setTimeout(resolve, 4_500)); return requests; });
+      viewer = 'secretary'; page = render(view({ ...desk, load }));
+      await act(() => vi.advanceTimersByTimeAsync(4_600));
+      expect(screen.getByText('1 person is waiting to join')).toBeTruthy(); expect(load).toHaveBeenCalledTimes(1);
+      await act(() => vi.advanceTimersByTimeAsync(4_000)); expect(load).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
   });
 
   it('opens and closes the door, shares the link, and adds and removes people', async () => {
