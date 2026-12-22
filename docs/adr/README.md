@@ -13,6 +13,7 @@ Use ADRs for decisions that affect structure, dependencies, operations, security
 - [ADR 0007: ElectionGuard-Compatible Secret-Ballot Boundary](0007-electionguard-compatible-secret-ballot-boundary.md)
 - [ADR 0008: Primary/Standby LAN Authority](0008-primary-standby-lan-authority.md)
 - [ADR 0009: Foundation Identity Seat Link](0009-foundation-identity-seat-link.md)
+- [ADR 0010: Sessions Last While In Use](0010-sessions-last-while-in-use.md)
 
 Suggested format:
 

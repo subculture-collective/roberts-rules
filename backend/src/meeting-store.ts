@@ -1,12 +1,13 @@
 import type { Decision, MeetingEvent, RulesProfile } from '@subculture/roberts-rules-meeting-domain';
-import type { PoolClient } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import type { OrganizationInfo } from './organization.js';
 
 export interface StoredMeeting { id: string; profile: RulesProfile; aggregateVersion: number }
 export interface StoredCommandDecision { requestHash: string; decision: Decision }
 
 export class PostgresMeetingStore {
-  constructor(private readonly client: PoolClient) {}
+  /** Locks and writes need a transaction's client; single reads can use the pool. */
+  constructor(private readonly client: Pick<Pool | PoolClient, 'query'>) {}
 
   async createMeeting(id: string, profile: RulesProfile, organization?: OrganizationInfo): Promise<void> {
     await this.client.query('INSERT INTO meetings (id, profile, organization_did, organization_name) VALUES ($1, $2::jsonb, $3, $4)',

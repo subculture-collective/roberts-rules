@@ -9,7 +9,7 @@ integration('PostgreSQL meeting journal foundation', () => {
   const pool = new Pool({ connectionString: databaseUrl });
 
   beforeAll(async () => {
-    await pool.query('DROP TABLE IF EXISTS command_decisions, meeting_events, meetings CASCADE');
+    await pool.query('DROP TABLE IF EXISTS schema_migrations, meeting_identity_links, meeting_sessions, meeting_enrollments, command_decisions, meeting_events, meetings CASCADE');
   });
 
   afterAll(async () => pool.end());
@@ -29,6 +29,17 @@ integration('PostgreSQL meeting journal foundation', () => {
       'meeting_events',
       'meetings',
     ]);
+  });
+
+  it('records each migration once and takes no table locks on a current database', async () => {
+    const applied = await pool.query('SELECT name FROM schema_migrations ORDER BY name');
+    expect(applied.rows.map((row) => row.name)).toEqual(expect.arrayContaining(['001_meeting_journal.sql', '004_meeting_organization.sql']));
+    const holder = await pool.connect();
+    try {
+      // A running meeting command holds this lock; ALTER TABLE would wait for it.
+      await holder.query('BEGIN'); await holder.query('LOCK TABLE meetings IN ROW EXCLUSIVE MODE');
+      await expect(Promise.race([migrate(pool).then(() => 'done'), new Promise((resolve) => setTimeout(() => resolve('blocked'), 1_000))])).resolves.toBe('done');
+    } finally { await holder.query('ROLLBACK'); holder.release(); }
   });
 
   it('rolls back a failed transaction', async () => {

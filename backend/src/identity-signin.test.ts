@@ -131,7 +131,7 @@ integration('Foundation identity seat links (ADR 0009)', () => {
       expect(signedIn.status).toBe(201);
       const strip = (cookie: string | null) => cookie?.replace(/^rr_meeting_session=[^;]+/, '');
       expect(strip(signedIn.headers.get('set-cookie'))).toBe(strip(redeemed.headers.get('set-cookie')));
-      expect(signedIn.headers.get('set-cookie')).toContain(`Path=/api/meetings/${meetingId}; HttpOnly; SameSite=Strict; Max-Age=1800; Secure`);
+      expect(signedIn.headers.get('set-cookie')).toContain(`Path=/api/meetings/${meetingId}; HttpOnly; SameSite=Strict; Max-Age=43200; Secure`);
       const body = await signedIn.text();
       expect(JSON.parse(body)).toEqual({ meetingId, actorId: 'delegate-1', role: 'delegate', expiresAt: expect.any(String) });
       expect(body).not.toContain(dids.alice);

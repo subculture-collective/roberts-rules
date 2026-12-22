@@ -31,8 +31,9 @@ profiles. It does not bundle or reproduce prose from *Robert's Rules of Order*.
 - **Live floor.** The web app follows the meeting over a resumable WebSocket
   event stream and reloads the full snapshot after a gap.
 - **Enrollment tokens.** An operator issues a short-lived, single-use token for
-  one participant and role. Redeeming it creates a 30-minute, revocable,
-  meeting-scoped session cookie.
+  one participant and role. Redeeming it creates a revocable,
+  meeting-scoped session that lasts while the meeting page is in use: it ends
+  after 30 idle minutes and always within 12 hours.
 - **Sign in with a DSA handle.** While redeeming a token, a participant can link
   their DSA Foundation identity to that seat. Later they can sign in with the
   handle instead of asking for a new token, and get the same session cookie.

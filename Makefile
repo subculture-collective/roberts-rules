@@ -15,7 +15,7 @@ SUITE_ORIGIN := https://meetings.slate.localtest.me:9443
 SUITE := SLATE_LOCAL_CA='$(SUITE_CA)' docker compose -p $(SUITE_PROJECT) --env-file deploy/suite.env --env-file $(SUITE_SECRETS) -f deploy/compose.staging.yml -f deploy/compose.suite.yml
 
 .PHONY: help deps dev dev-db dev-api dev-web dev-fixture dev-status dev-logs dev-down \
-	verify fmt lint test test-e2e test-e2e-ui test-e2e-install build backup-test \
+	verify fmt lint test test-db test-e2e test-e2e-ui test-e2e-install build backup-test \
 	compose-config open-pilot-check pilot-config pilot-build pilot-up pilot-status \
 	pilot-logs pilot-fixture pilot-fixture-cleanup pilot-smoke pilot-test pilot-test-remote \
 	pilot-down pilot-backup pilot-restore-test suite-up suite-status suite-logs suite-fixture \
@@ -64,6 +64,10 @@ lint:
 
 test:
 	pnpm run test
+
+test-db: dev-db ## Run backend tests including the ones that need PostgreSQL
+	docker compose exec -T postgres psql -q -U roberts_rules -d postgres -c 'DROP DATABASE IF EXISTS roberts_rules_test' -c 'CREATE DATABASE roberts_rules_test'
+	REQUIRE_DATABASE_TESTS=true TEST_DATABASE_URL='$(subst /roberts_rules?,/roberts_rules_test?,$(DEV_DATABASE_URL))' pnpm --filter @subculture/roberts-rules-api test
 
 test-e2e: dev-db ## Run Playwright across desktop and mobile browser projects
 	pnpm test:e2e

@@ -12,8 +12,8 @@ integration('PostgresSessionStore',()=>{
   it('consumes enrollment once, binds meeting, and revokes the session',async()=>{
     const enrollment='a'.repeat(64), session='b'.repeat(64), now='2026-07-10T20:00:00.000Z', expiry='2026-07-10T20:30:00.000Z';
     await withTransaction(pool,(client)=>new PostgresSessionStore(client).createEnrollment({tokenHash:enrollment,meetingId,participantId:'chair-1',role:'chair',expiresAt:'2026-07-10T20:15:00.000Z'}));
-    await expect(withTransaction(pool,(client)=>new PostgresSessionStore(client).consumeEnrollment(enrollment,session,now,expiry))).resolves.toMatchObject({meetingId,participantId:'chair-1',role:'chair'});
-    await expect(withTransaction(pool,(client)=>new PostgresSessionStore(client).consumeEnrollment(enrollment,'c'.repeat(64),now,expiry))).resolves.toBeNull();
+    await expect(withTransaction(pool,(client)=>new PostgresSessionStore(client).consumeEnrollment(meetingId,enrollment,session,now,expiry))).resolves.toMatchObject({meetingId,participantId:'chair-1',role:'chair'});
+    await expect(withTransaction(pool,(client)=>new PostgresSessionStore(client).consumeEnrollment(meetingId,enrollment,'c'.repeat(64),now,expiry))).resolves.toBeNull();
     await expect(withTransaction(pool,(client)=>new PostgresSessionStore(client).findSession(session,meetingId,now))).resolves.toMatchObject({role:'chair'});
     await expect(withTransaction(pool,(client)=>new PostgresSessionStore(client).findSession(session,'00000000-0000-4000-8000-000000000061',now))).resolves.toBeNull();
     await withTransaction(pool,(client)=>new PostgresSessionStore(client).revokeSession(session,now));
@@ -21,6 +21,6 @@ integration('PostgresSessionStore',()=>{
   });
   it('does not consume an expired enrollment',async()=>{
     const enrollment='d'.repeat(64); await withTransaction(pool,(client)=>new PostgresSessionStore(client).createEnrollment({tokenHash:enrollment,meetingId,participantId:'observer-1',role:'observer',expiresAt:'2026-07-10T19:59:00.000Z'}));
-    await expect(withTransaction(pool,(client)=>new PostgresSessionStore(client).consumeEnrollment(enrollment,'e'.repeat(64),'2026-07-10T20:00:00.000Z','2026-07-10T20:30:00.000Z'))).resolves.toBeNull();
+    await expect(withTransaction(pool,(client)=>new PostgresSessionStore(client).consumeEnrollment(meetingId,enrollment,'e'.repeat(64),'2026-07-10T20:00:00.000Z','2026-07-10T20:30:00.000Z'))).resolves.toBeNull();
   });
 });

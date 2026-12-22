@@ -22,4 +22,6 @@ Run:
 make verify
 ```
 
+Backend tests that need PostgreSQL are skipped unless `TEST_DATABASE_URL` is set. Run `make test-db` to include them; CI always does.
+
 Use narrower commands only when an issue explicitly asks for a smaller check.

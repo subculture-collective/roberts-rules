@@ -6,6 +6,8 @@ const databaseUrl = process.env.E2E_DATABASE_URL ?? 'postgres://roberts_rules:ch
 
 export default defineConfig({
   testDir: './tests/e2e',
+  // Needs the packaged stack; runs through playwright.packaged.config.ts.
+  testIgnore: 'packaged.spec.ts',
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 2 : 0,

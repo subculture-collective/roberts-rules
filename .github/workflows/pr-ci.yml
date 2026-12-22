@@ -16,6 +16,20 @@ jobs:
     name: Verify
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    services:
+      postgres: &postgres
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: roberts_rules
+          POSTGRES_USER: roberts_rules
+          POSTGRES_PASSWORD: change-me
+        ports: ["55433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U roberts_rules" --health-interval 2s
+          --health-timeout 5s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://roberts_rules:change-me@127.0.0.1:55433/roberts_rules?sslmode=disable
+      REQUIRE_DATABASE_TESTS: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -29,10 +43,34 @@ jobs:
       - name: Verify project
         run: make verify
 
+  browser:
+    name: Browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres: *postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+          pnpm --filter @subculture/roberts-rules-meeting-domain build
+      - name: Run browser tests in Chromium
+        run: pnpm test:e2e --project=chromium
+
   ci-gate:
     name: CI gate
     if: always()
-    needs: [verify]
+    needs: [verify, browser]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -43,7 +81,7 @@ jobs:
           python3 - <<'PY'
           import json, os
           results = json.loads(os.environ["RESULTS"])
-          expected = {'verify'}
+          expected = {'verify', 'browser'}
           assert set(results) == expected, results
           for name, result in results.items():
               assert result["result"] == "success", name + " did not pass"

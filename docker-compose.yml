@@ -1,3 +1,4 @@
+# Local development database only. The packaged stack is deploy/compose.staging.yml.
 services:
   postgres:
     image: postgres:17
@@ -10,7 +11,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-roberts_rules}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - roberts-rules-postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -18,35 +19,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-
-  api:
-    build: ./backend
-    container_name: roberts-rules-api
-    labels:
-      com.subculture.project: roberts-rules
-      com.subculture.service: api
-    environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-roberts_rules}:${POSTGRES_PASSWORD:-change-me}@postgres:5432/${POSTGRES_DB:-roberts_rules}?sslmode=disable
-    depends_on:
-      postgres:
-        condition: service_healthy
-    ports:
-      - "${API_PORT:-8080}:8080"
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
-      start_period: 10s
-
-  web:
-    build: ./web
-    container_name: roberts-rules-web
-    labels:
-      com.subculture.project: roberts-rules
-      com.subculture.service: web
-    ports:
-      - "${WEB_PORT:-5173}:80"
 
 volumes:
   roberts-rules-postgres-data:

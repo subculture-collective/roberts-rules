@@ -23,4 +23,13 @@ integration('PostgresMeetingEventSource', () => {
     });
     await expect(wakeup).resolves.toBe(id);
   });
+
+  it('reconnects after losing its connection and tells every subscriber to catch up', async () => {
+    const wakeups: (string | null)[] = []; const unsubscribe = source.subscribe((meetingId) => wakeups.push(meetingId));
+    await pool.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND query = 'LISTEN meeting_events' AND pid <> pg_backend_pid()");
+    await expect.poll(() => wakeups, { timeout: 5_000 }).toContain(null);
+    await pool.query("SELECT pg_notify('meeting_events', 'after-reconnect')");
+    await expect.poll(() => wakeups, { timeout: 5_000 }).toContain('after-reconnect');
+    unsubscribe();
+  });
 });
