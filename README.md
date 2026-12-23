@@ -47,9 +47,10 @@ profiles. It does not bundle or reproduce prose from *Robert's Rules of Order*.
   handle instead of asking for a new token, and get the same session cookie.
   The operator still decides who holds a seat (ADR 0009).
 - **Organization name.** A meeting can name the DSA organization it belongs to.
-  The Foundation must know the organization's DID when the meeting is created.
-  Its name is stored then, so reading a meeting never calls the Foundation. The
-  name is for display and gives nobody a role.
+  When the meeting is created, the Foundation must know the organization's DID,
+  and the organization must not be archived or superseded. Its name is stored
+  then, so reading a meeting never calls the Foundation. The name is for display
+  and gives nobody a role.
 - **Public records (experimental).** AT Protocol lexicons for organization
   identity, rule profiles, meeting manifests and approved aggregate outcomes.
   Rosters, attendance, credentials, deliberation, participation and ballots
