@@ -12,6 +12,7 @@
     "start": "node dist/index.js",
     "meeting:create": "tsx src/meeting-create-cli.ts",
     "enrollment:issue": "tsx src/enrollment-cli.ts",
+    "meeting:retention": "tsx src/meeting-retention-cli.ts",
     "dev:fixture": "tsx src/dev-fixture-cli.ts",
     "dev:fixture:cleanup": "tsx src/dev-fixture-cleanup-cli.ts",
     "journal:digest": "tsx src/journal-digest-cli.ts",

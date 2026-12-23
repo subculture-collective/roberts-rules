@@ -17,7 +17,7 @@ SUITE := SLATE_LOCAL_CA='$(SUITE_CA)' docker compose -p $(SUITE_PROJECT) --env-f
 .PHONY: help deps dev dev-db dev-api dev-web dev-fixture dev-meeting dev-status dev-logs dev-down \
 	verify fmt lint test test-db test-e2e test-e2e-ui test-e2e-install build backup-test \
 	compose-config open-pilot-check pilot-config pilot-build pilot-up pilot-status \
-	pilot-logs pilot-meeting pilot-fixture pilot-fixture-cleanup pilot-smoke pilot-test pilot-test-remote \
+	pilot-logs pilot-meeting pilot-retention pilot-fixture pilot-fixture-cleanup pilot-smoke pilot-test pilot-test-remote pilot-test-signin \
 	pilot-down pilot-backup pilot-restore-test suite-up suite-status suite-logs suite-fixture \
 	suite-fixture-cleanup suite-test suite-down
 
@@ -99,6 +99,10 @@ pilot-logs: ## Follow staging service logs
 pilot-meeting: ## Create a meeting on the staging stack, with ARGS as in dev-meeting
 	@$(STAGING) exec -T api node dist/meeting-create-cli.js $(ARGS)
 
+pilot-retention: ## Count meetings with no activity for DAYS days; DELETE=1 deletes them
+	@test -n "$(DAYS)"
+	@$(STAGING) exec -T api node dist/meeting-retention-cli.js --days $(DAYS) $(if $(filter 1,$(DELETE)),--delete)
+
 pilot-fixture: ## Print a disposable staging meeting URL and enrollment tokens once
 	$(STAGING) exec -T -e CONFIRM_DEV_FIXTURE=$(FIXTURE_CONFIRMATION) -e DEV_WEB_ORIGIN="$$(sed -n 's/^APP_ORIGIN=//p' $(STAGING_ENV))" api node dist/dev-fixture-cli.js
 
@@ -118,6 +122,13 @@ pilot-test-remote: ## Run the browser matrix against staging with fixtures manag
 		STAGING_REMOTE_HOST="$(STAGING_REMOTE_HOST)" \
 		STAGING_REMOTE_PATH="$${STAGING_REMOTE_PATH:-/srv/server/projects/dsaslate-meetings-staging}" \
 		pnpm test:packaged
+
+pilot-test-signin: ## Test staging sign-in; needs STAGING_REMOTE_HOST, SUITE_HANDLE and SUITE_PASSWORD
+	@test -n "$(STAGING_REMOTE_HOST)" && test -n "$$SUITE_HANDLE" && test -n "$$SUITE_PASSWORD"
+	@SUITE_ORIGIN="$${STAGING_URL:-https://meetings-staging.dsaslate.com}" \
+		STAGING_REMOTE_HOST="$(STAGING_REMOTE_HOST)" \
+		STAGING_REMOTE_PATH="$${STAGING_REMOTE_PATH:-/srv/server/projects/dsaslate-meetings-staging}" \
+		pnpm test:suite
 
 pilot-backup: ## Create a private mode-0600 staging journal backup
 	@test -n "$(BACKUP_ID)"

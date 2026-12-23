@@ -59,6 +59,10 @@ services:
     build:
       context: ..
       dockerfile: deploy/web.Dockerfile
+      args:
+        VITE_SUITE_ORG_NAME: ${VITE_SUITE_ORG_NAME:-}
+        VITE_SUITE_THEME: ${VITE_SUITE_THEME:-}
+        VITE_SUITE_APPS: ${VITE_SUITE_APPS:-}
     restart: unless-stopped
     depends_on:
       api: { condition: service_healthy }
