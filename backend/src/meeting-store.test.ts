@@ -7,7 +7,7 @@ import { PostgresMeetingStore } from './meeting-store.js';
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const integration = describe.skipIf(!databaseUrl);
 const meetingId = '00000000-0000-4000-8000-000000000010';
-const profile: RulesProfile = { id: 'standard', version: 1, quorum: { type: 'fixed', minimum: 2 }, debate: { defaultDurationSeconds: 300 }, voteMethods: ['counted'], motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' }, tiePolicy: 'motionFails', overrides: { quorumIndependentActions: [] } };
+const profile: RulesProfile = { id: 'standard', version: 1, quorum: { type: 'fixed', minimum: 2 }, debate: { defaultDurationSeconds: 300 }, voteMethods: ['counted'], motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' }, tiePolicy: 'motionFails' };
 const event: MeetingEvent = { id: 'event-1', type: 'MeetingInitialized', aggregateVersion: 1, occurredAt: '2026-07-10T20:00:00.000Z', causationId: 'command-1', payload: { meetingId, rulesProfileId: 'standard', rulesProfileVersion: 1 } };
 
 integration('PostgresMeetingStore', () => {

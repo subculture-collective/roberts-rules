@@ -4,7 +4,7 @@ import { createInitialState, decide, draftMinutes, reduce, type MeetingCommand, 
 
 const profile: RulesProfile = {
   id: 'chapter', version: 1, quorum: { type: 'fixed', minimum: 2 }, debate: { defaultDurationSeconds: 600 }, voteMethods: ['counted', 'rollCall'],
-  motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' }, tiePolicy: 'motionFails', overrides: { quorumIndependentActions: [] },
+  motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' }, tiePolicy: 'motionFails',
 }
 const roles: Record<string, MeetingRole> = { admin: 'administrator', rosa: 'chair', eugene: 'secretary' }
 let state: MeetingState

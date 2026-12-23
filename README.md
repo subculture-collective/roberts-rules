@@ -131,6 +131,11 @@ make pilot-meeting ARGS='--title "Convention" --chair "Rosa" --secretary "Eugene
 
 A rules file can also have these settings, which the example leaves out:
 
+- `"chairTakesPart": true` inside `debate` is for a small body, such as a
+  steering committee. A chair who is also checked in as a voting member can then
+  move, second and ask to speak like everyone else. Without it, the chair can
+  only vote. The chair never raises a point of order or appeals a ruling,
+  because the chair rules on them.
 - `"reconsider": { "movers": "anyone", "threshold": "two-thirds" }` says who may
   move to reconsider a decision, and what that motion needs to pass. Without it,
   only someone who voted for the outcome may move it, and the usual majority

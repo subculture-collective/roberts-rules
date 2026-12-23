@@ -15,7 +15,6 @@ const profile: RulesProfile = {
   voteMethods: ['counted'],
   motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' },
   tiePolicy: 'motionFails',
-  overrides: { quorumIndependentActions: [] },
 }
 
 describe('command transcript replay', () => {

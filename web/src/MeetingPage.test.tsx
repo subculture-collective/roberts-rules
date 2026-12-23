@@ -7,7 +7,7 @@ import type { Projection } from './meeting-client';
 import { MeetingPage, meetingIdFromPath, type MeetingIdentity, type MeetingPageClients } from './MeetingPage';
 
 const meetingId = '00000000-0000-4000-8000-000000000600';
-const profile = { id: 'browser', version: 1, quorum: { type: 'fixed' as const, minimum: 1 }, debate: { defaultDurationSeconds: 60 }, voteMethods: ['counted'] as const, motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' as const }, tiePolicy: 'motionFails' as const, overrides: { quorumIndependentActions: [] } };
+const profile = { id: 'browser', version: 1, quorum: { type: 'fixed' as const, minimum: 1 }, debate: { defaultDurationSeconds: 60 }, voteMethods: ['counted'] as const, motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' as const }, tiePolicy: 'motionFails' as const };
 const state = { ...createInitialState(profile), phase: 'open' as const, version: 2, quorum: { met: true, present: 2, required: 1 } };
 const info = { title: null, organizationName: null, names: {} };
 afterEach(cleanup);

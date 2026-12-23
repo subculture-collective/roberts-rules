@@ -26,7 +26,7 @@ export async function createLoadFixture(pool: Pool, config: ReturnType<typeof pa
     const existing = await client.query<{ count: string }>('SELECT count(*) FROM meeting_events WHERE meeting_id=$1', [config.meetingId]);
     if (Number(existing.rows[0]?.count ?? 0) > 0) throw new Error('refusing to replace a fixture meeting with journal events');
     await client.query('DELETE FROM meetings WHERE id=$1', [config.meetingId]);
-    const profile = { id: 'load-test', version: 1, quorum: { type: 'fixed', minimum: 1 }, debate: { defaultDurationSeconds: 60 }, voteMethods: ['counted'], motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' }, tiePolicy: 'motionFails', overrides: { quorumIndependentActions: [] } };
+    const profile = { id: 'load-test', version: 1, quorum: { type: 'fixed', minimum: 1 }, debate: { defaultDurationSeconds: 60 }, voteMethods: ['counted'], motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' }, tiePolicy: 'motionFails' };
     await client.query('INSERT INTO meetings(id,profile) VALUES($1,$2::jsonb)', [config.meetingId, JSON.stringify(profile)]);
     for (const [index, token] of tokens.entries()) {
       const tokenHash = createHash('sha256').update(token).digest('hex');

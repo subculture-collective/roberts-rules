@@ -9,7 +9,7 @@ import type { Desk } from './Joining';
 const rules: RulesProfile = {
   id: 'chapter', version: 1, quorum: { type: 'fixed', minimum: 2 }, debate: { defaultDurationSeconds: 600, speakerSeconds: 120 },
   voteMethods: ['counted', 'rollCall', 'weighted', 'plurality', 'rankedChoice'], motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' },
-  thresholds: { twoThirds: { numerator: 2, denominator: 3, basis: 'votesCast' } }, tiePolicy: 'chairDecides', overrides: { quorumIndependentActions: [] },
+  thresholds: { twoThirds: { numerator: 2, denominator: 3, basis: 'votesCast' } }, tiePolicy: 'chairDecides',
 };
 const roles: Record<string, MeetingRole> = { chair: 'chair', secretary: 'secretary', ana: 'delegate', ben: 'delegate', cam: 'delegate', dee: 'observer' };
 
@@ -19,6 +19,7 @@ const record = (kind: string) => async (...args: unknown[]) => { asked.push([kin
 const desk: Desk = { link: 'https://meetings.example.org/meetings/m', load: async () => requests, setOpen: record('setOpen'), admit: record('admit'), refuse: record('refuse'), refuseAll: record('refuseAll'), add: record('add'), remove: record('remove') };
 const info = { title: null, organizationName: 'Example Chapter', names: {} };
 
+let profile: RulesProfile;
 let state: MeetingState;
 let count: number;
 let viewer: string;
@@ -26,11 +27,11 @@ let refused: string[];
 let page: ReturnType<typeof render>;
 
 /** The page as one person sees it, holding only what their browser gets, with the real rules deciding every command. */
-const view = (at: Desk = desk) => <FloorPage desk={at} state={viewState(state, viewer)} profile={rules} me={{ actorId: viewer, role: roles[viewer]! }} info={info} clockOffset={0} disabled={false}
+const view = (at: Desk = desk) => <FloorPage desk={at} state={viewState(state, viewer)} profile={profile} me={{ actorId: viewer, role: roles[viewer]! }} info={info} clockOffset={0} disabled={false}
   connection="live" onDismiss={() => undefined} onLeave={async () => true} send={async (command) => as(viewer, command)}/>;
 function as(actorId: string, command: MeetingCommand): boolean {
   count += 1;
-  const decision = decide(rules, state, { id: `c${count}`, expectedVersion: state.version, actorId, role: roles[actorId]!, occurredAt: new Date(Date.now() + count).toISOString(), command });
+  const decision = decide(profile, state, { id: `c${count}`, expectedVersion: state.version, actorId, role: roles[actorId]!, occurredAt: new Date(Date.now() + count).toISOString(), command });
   if (!decision.accepted) { refused.push(`${command.type}: ${decision.explanation}`); return false; }
   for (const event of decision.events) state = reduce(state, event);
   page?.rerender(view());
@@ -45,7 +46,7 @@ async function fill(form: string, values: Record<string, string>) {
 }
 
 beforeEach(() => {
-  state = createInitialState(rules); count = 0; refused = []; requests = { open: true, waiting: [] }; asked = []; viewer = 'chair'; page = undefined as never;
+  profile = rules; state = createInitialState(rules); count = 0; refused = []; requests = { open: true, waiting: [] }; asked = []; viewer = 'chair'; page = undefined as never;
   as('chair', { type: 'InitializeMeeting', meetingId: 'm1' });
   for (const participantId of ['ana', 'ben', 'cam']) as('secretary', { type: 'CheckInParticipant', participantId, participantRole: 'delegate' });
 });
@@ -244,6 +245,20 @@ describe('FloorPage', () => {
     look('chair'); expect(button('Ask to speak for')).toBeNull();
     as('chair', { type: 'OpenVote', voteId: 'v', motionId: 'm', method: 'counted' });
     expect(button('Cast my vote')).toBeTruthy();
+  });
+
+  it('lets the chair of a small body move and speak', async () => {
+    profile = { ...rules, debate: { ...rules.debate, chairTakesPart: true } };
+    open(); look('chair'); expect(button('Make a motion')).toBeNull();
+    expect(screen.getByText('You will count toward quorum and can vote, make motions and speak.')).toBeTruthy();
+    as('secretary', { type: 'CheckInParticipant', participantId: 'chair', participantRole: 'delegate' });
+    await press('Make a motion'); await fill('Make a motion', { 'What should the meeting decide?': 'Hold a picnic' });
+    expect(button('Withdraw my motion')).toBeNull(); expect(button('Raise a point of order')).toBeNull();
+    as('ana', { type: 'SecondMotion', motionId: state.motionStack[0]! });
+    await press('Ask to speak for'); await press('Call on You');
+    expect(state.speaker).toMatchObject({ participantId: 'chair' });
+    expect(button('I am done speaking')).toBeNull(); await press("End the speaker's turn");
+    expect(state.speaker).toBeNull();
   });
 
   it('lets a member bring back a tabled motion, and one who won reconsider a decision', async () => {

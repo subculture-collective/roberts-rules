@@ -47,11 +47,13 @@ describe('command limits and options', () => {
 })
 
 describe('validateRulesProfile', () => {
-  const profile = { id: 'chapter', version: 1, quorum: { type: 'fixed', minimum: 10 }, debate: { defaultDurationSeconds: 300 }, voteMethods: ['counted'], motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' }, thresholds: { twoThirds: { numerator: 2, denominator: 3, basis: 'votesCast' } }, tiePolicy: 'motionFails', overrides: { quorumIndependentActions: [] } }
+  const profile = { id: 'chapter', version: 1, quorum: { type: 'fixed', minimum: 10 }, debate: { defaultDurationSeconds: 300 }, voteMethods: ['counted'], motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' }, thresholds: { twoThirds: { numerator: 2, denominator: 3, basis: 'votesCast' } }, tiePolicy: 'motionFails' }
   it('accepts a complete profile', () => expect(validateRulesProfile(profile)).toEqual(profile))
+  it('drops a setting that older rules files have and that never did anything', () => expect(validateRulesProfile({ ...profile, overrides: { quorumIndependentActions: ['x'] } })).toEqual(profile))
   it.each([
     [{ id: ' ' }, 'profile.id'], [{ version: 0 }, 'profile.version'], [{ extra: 1 }, 'profile.extra is not allowed'], [{ voteMethods: ['applause'] }, 'profile.voteMethods'],
     [{ thresholds: { most: { numerator: 3, denominator: 2, basis: 'votesCast' } } }, 'profile.thresholds.most must not exceed one'], [{ tiePolicy: 'coin' }, 'profile.tiePolicy'],
+    [{ debate: { defaultDurationSeconds: 300, chairTakesPart: 'yes' } }, 'profile.debate.chairTakesPart must be true or false'],
     [{ reconsider: { movers: 'nobody' } }, 'profile.reconsider.movers'], [{ reconsider: { movers: 'anyone', threshold: 'most' } }, 'profile.reconsider.threshold must be named in profile.thresholds'],
   ])('rejects %j', (change, message) => expect(() => validateRulesProfile({ ...profile, ...change })).toThrow(message))
 })

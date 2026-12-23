@@ -3,7 +3,7 @@ import { createInitialState, reduce, type MeetingEvent } from '@subculture/rober
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MeetingProjectionClient, type Projection, type SocketLike } from './meeting-client';
 
-const profile = { id: 'standard', version: 1, quorum: { type: 'fixed' as const, minimum: 1 }, debate: { defaultDurationSeconds: 300 }, voteMethods: ['counted'] as const, motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' as const }, tiePolicy: 'motionFails' as const, overrides: { quorumIndependentActions: [] } };
+const profile = { id: 'standard', version: 1, quorum: { type: 'fixed' as const, minimum: 1 }, debate: { defaultDurationSeconds: 300 }, voteMethods: ['counted'] as const, motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' as const }, tiePolicy: 'motionFails' as const };
 const event = (version: number, type: 'MeetingInitialized' | 'MeetingOpened' | 'MeetingRecessed') => ({
   id: `e${version}`, type, aggregateVersion: version, occurredAt: '2026-07-10T20:00:00.000Z', causationId: `c${version}`,
   payload: type === 'MeetingInitialized' ? { meetingId: 'm1', rulesProfileId: 'standard', rulesProfileVersion: 1 } : {},

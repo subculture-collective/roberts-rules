@@ -4,7 +4,7 @@ import { useFloor } from './context';
 import { roleLabels } from './labels';
 
 export function People() {
-  const { state, me, may, send, disabled, name } = useFloor();
+  const { state, profile, me, may, send, disabled, name } = useFloor();
   const records = Object.values(state.attendance);
   const canManage = may({ type: 'CheckInParticipant', participantId: 'new', participantRole: 'observer' });
   const status = (record: AttendanceRecord) => !record.checkedIn ? 'left'
@@ -27,6 +27,6 @@ export function People() {
       })}</ul>
     </details>
     {!state.attendance[me.actorId] && canManage && <div className="space-y-1"><Button disabled={disabled} onClick={() => void send({ type: 'CheckInParticipant', participantId: me.actorId, participantRole: 'delegate' })}>Count me as a voting member</Button>
-      <p className="text-sm text-ink-muted">You will count toward quorum and can vote{me.role === 'chair' ? '. The chair does not make motions or speak in debate' : ', make motions and speak'}.</p></div>}
+      <p className="text-sm text-ink-muted">You will count toward quorum and can vote{me.role === 'chair' && !profile.debate.chairTakesPart ? '. The chair does not make motions or speak in debate' : ', make motions and speak'}.</p></div>}
   </Panel>;
 }

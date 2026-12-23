@@ -24,7 +24,6 @@ const profile: RulesProfile = {
   voteMethods: ['counted'],
   motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' },
   tiePolicy: 'motionFails',
-  overrides: { quorumIndependentActions: [] },
 }
 const options = { numRuns: 75, seed: 20260710 }
 

@@ -50,15 +50,18 @@ export function validateMeetingCommand(value: unknown): MeetingCommand {
 }
 
 export function validateRulesProfile(value: unknown): RulesProfile {
-  const profile = object(value, 'profile')
-  exact(profile, ['id','version','quorum','debate','voteMethods','motionThreshold','thresholds','tiePolicy','reconsider','overrides'], 'profile')
+  // Rules files and transcripts from before 2026-12-23 have `overrides`, which never did anything.
+  const profile = { ...object(value, 'profile') }
+  delete profile.overrides
+  exact(profile, ['id','version','quorum','debate','voteMethods','motionThreshold','thresholds','tiePolicy','reconsider'], 'profile')
   string(profile.id, 'profile.id'); if (!profile.id.trim()) throw new Error('profile.id must not be empty')
   integer(profile.version, 'profile.version', 1)
   const quorum = object(profile.quorum, 'profile.quorum'); exact(quorum, ['type','minimum'], 'profile.quorum')
   if (quorum.type !== 'fixed') throw new Error('profile.quorum.type must be fixed')
   integer(quorum.minimum, 'profile.quorum.minimum', 0)
-  const debate = object(profile.debate, 'profile.debate'); exact(debate, ['defaultDurationSeconds','speakerSeconds'], 'profile.debate')
+  const debate = object(profile.debate, 'profile.debate'); exact(debate, ['defaultDurationSeconds','speakerSeconds','chairTakesPart'], 'profile.debate')
   if (debate.speakerSeconds !== undefined) integer(debate.speakerSeconds, 'profile.debate.speakerSeconds', 1)
+  if (debate.chairTakesPart !== undefined && typeof debate.chairTakesPart !== 'boolean') throw new Error('profile.debate.chairTakesPart must be true or false')
   if (typeof debate.defaultDurationSeconds !== 'number' || !Number.isFinite(debate.defaultDurationSeconds) || debate.defaultDurationSeconds < 0) throw new Error('profile.debate.defaultDurationSeconds must be nonnegative')
   if (!Array.isArray(profile.voteMethods) || profile.voteMethods.some((method) => !voteMethods.includes(method as string))) throw new Error('profile.voteMethods is invalid')
   threshold(profile.motionThreshold, 'profile.motionThreshold')
@@ -69,9 +72,7 @@ export function validateRulesProfile(value: unknown): RulesProfile {
     if (reconsider.movers !== 'prevailingSide' && reconsider.movers !== 'anyone') throw new Error('profile.reconsider.movers is invalid')
     if (reconsider.threshold !== undefined && (typeof reconsider.threshold !== 'string' || !Object.hasOwn(object(profile.thresholds ?? {}, 'profile.thresholds'), reconsider.threshold))) throw new Error('profile.reconsider.threshold must be named in profile.thresholds')
   }
-  const overrides = object(profile.overrides, 'profile.overrides'); exact(overrides, ['quorumIndependentActions'], 'profile.overrides')
-  stringArray(overrides.quorumIndependentActions, 'profile.overrides.quorumIndependentActions')
-  return value as RulesProfile
+  return profile as unknown as RulesProfile
 }
 
 function threshold(value: unknown, name: string) {

@@ -11,7 +11,6 @@ const rules: RulesProfile = {
   motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' },
   thresholds: { twoThirds: { numerator: 2, denominator: 3, basis: 'votesCast' } },
   tiePolicy: 'motionFails',
-  overrides: { quorumIndependentActions: [] },
 }
 
 let profile: RulesProfile
@@ -324,5 +323,43 @@ describe('IDs that match inherited object properties', () => {
     chair({ type: 'OpenVote', voteId: 'toString', motionId: 'main', method: 'counted' })
     expect(send('constructor', 'delegate', { type: 'CastVote', voteId: 'toString', choice: 'yes' }).accepted).toBe(true)
     expect(decide(profile, state, { id: 'constructor', expectedVersion: state.version, actorId: 'chair', role: 'chair', occurredAt: '2026-12-22T20:00:00.000Z', command: { type: 'CloseVote', voteId: 'toString' } })).toMatchObject({ accepted: true })
+  })
+})
+
+describe('a chair with a voting seat', () => {
+  const seated = (chairTakesPart?: boolean) => {
+    start({ debate: { defaultDurationSeconds: 600, ...(chairTakesPart === undefined ? {} : { chairTakesPart }) } })
+    send('secretary', 'secretary', { type: 'CheckInParticipant', participantId: 'chair', participantRole: 'delegate' })
+  }
+
+  it('does not take part in debate unless the rules say so', () => {
+    for (const setting of [undefined, false]) {
+      seated(setting)
+      expect(chair({ type: 'JoinRecognitionQueue', side: 'pro' })).toMatchObject({ code: 'ROLE_FORBIDDEN', explanation: 'The chair may vote but does not take part in debate' })
+      expect(chair({ type: 'AmendMotion', motionId: 'amendment', parentId: 'main', text: 'x' })).toMatchObject({ code: 'ROLE_FORBIDDEN' })
+    }
+  })
+
+  it('moves, seconds and speaks like everyone else in a small body', () => {
+    seated(true)
+    expect(chair({ type: 'JoinRecognitionQueue', side: 'pro' }).accepted).toBe(true)
+    expect(chair({ type: 'RecognizeSpeaker', side: 'pro', participantId: 'chair' }).accepted).toBe(true)
+    expect(state.speaker).toMatchObject({ participantId: 'chair' })
+    expect(chair({ type: 'FinishSpeaking' }).accepted).toBe(true)
+    expect(member(1, { type: 'AmendMotion', motionId: 'amendment', parentId: 'main', text: 'Add music' }).accepted).toBe(true)
+    expect(chair({ type: 'SecondMotion', motionId: 'amendment' }).accepted).toBe(true)
+    chair({ type: 'DisposeMotion', motionId: 'amendment', disposition: 'No one objects', result: 'adopted' })
+    vote(3, 0); chair({ type: 'DisposeMotion', motionId: 'main', disposition: 'Adopted' })
+    expect(chair({ type: 'IntroduceMotion', motionId: 'second', text: 'Buy a tent' }).accepted).toBe(true)
+    expect(chair({ type: 'SecondMotion', motionId: 'second' }).accepted).toBe(false)
+  })
+
+  it('still needs the seat, and leaves points of order and appeals to others', () => {
+    start({ debate: { defaultDurationSeconds: 600, chairTakesPart: true } })
+    expect(chair({ type: 'JoinRecognitionQueue', side: 'pro' })).toMatchObject({ explanation: 'Only a checked-in voting member may do this' })
+    seated(true)
+    expect(chair({ type: 'RaisePointOfOrder', pointId: 'p', text: 'x' })).toMatchObject({ code: 'ROLE_FORBIDDEN' })
+    member(1, { type: 'RaisePointOfOrder', pointId: 'p', text: 'x' }); chair({ type: 'RuleOnPointOfOrder', pointId: 'p', ruling: 'notWellTaken', reason: 'x' })
+    expect(chair({ type: 'AppealRuling', pointId: 'p', appealId: 'a' })).toMatchObject({ code: 'ROLE_FORBIDDEN' })
   })
 })
