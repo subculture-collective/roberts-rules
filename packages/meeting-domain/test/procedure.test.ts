@@ -76,9 +76,8 @@ describe('points of order and appeals', () => {
     const state = activeMainState()
     expect(reject(state, 'delegate-open', 'delegate-1', 'delegate', { type: 'OpenDebate', motionId: 'main-1', closesAt: '2026-07-10T16:00:00.000Z' }).code).toBe('ROLE_FORBIDDEN')
     expect(reject({ ...state, phase: 'recessed' }, 'recessed-point', 'delegate-1', 'delegate', { type: 'RaisePointOfOrder', pointId: 'point-1', text: 'Point' }).code).toBe('INVALID_PHASE')
-    expect(reject({ ...state, quorum: { ...state.quorum, met: false } }, 'no-quorum-point', 'delegate-1', 'delegate', { type: 'RaisePointOfOrder', pointId: 'point-1', text: 'Point' }).code).toBe('QUORUM_REQUIRED')
-    const noQuestion = { ...state, motionStack: [] }
-    expect(reject(noQuestion, 'no-question-point', 'delegate-1', 'delegate', { type: 'RaisePointOfOrder', pointId: 'point-1', text: 'Point' }).code).toBe('NO_ACTIVE_QUESTION')
+    expect(reject({ ...state, quorum: { ...state.quorum, met: false } }, 'no-quorum-debate', 'chair-1', 'chair', { type: 'OpenDebate', motionId: 'main-1' }).code).toBe('QUORUM_REQUIRED')
+    expect(reject(state, 'no-seat-point', 'guest-1', 'participant', { type: 'RaisePointOfOrder', pointId: 'point-1', text: 'Point' }).code).toBe('ROLE_FORBIDDEN')
   })
 
   it('blocks question changes while procedure is unresolved and rejects historical appeals', () => {

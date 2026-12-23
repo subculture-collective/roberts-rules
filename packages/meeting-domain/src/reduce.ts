@@ -3,7 +3,7 @@ import type { MeetingEvent, MeetingEventType, MeetingState, RulesProfile } from 
 // What people do for themselves, and the chair's handling of speakers. None of it changes the business before the meeting.
 const individualEvents: ReadonlySet<MeetingEventType> = new Set<MeetingEventType>([
   'ParticipantCheckedIn', 'ParticipantCheckedOut', 'AlternateActivated', 'QuorumChanged',
-  'RecognitionQueueJoined', 'RecognitionQueueWithdrawn', 'RecognitionQueueReordered', 'SpeakerRecognized', 'VoteCast',
+  'RecognitionQueueJoined', 'RecognitionQueueWithdrawn', 'RecognitionQueueReordered', 'SpeakerRecognized', 'SpeakerFinished', 'VoteCast',
 ])
 
 export function createInitialState(profile: RulesProfile): MeetingState {
@@ -18,7 +18,7 @@ export function createInitialState(profile: RulesProfile): MeetingState {
     quorum: { present: 0, required: profile.quorum.minimum, met: profile.quorum.minimum === 0 },
     motions: {},
     motionStack: [],
-    recognitionQueues: { pro: [], con: [] },
+    recognitionQueues: { pro: [], con: [], general: [] },
     speaker: null,
     debate: null,
     pointsOfOrder: {},
@@ -60,9 +60,9 @@ function applyEvent(state: MeetingState, event: MeetingEvent): MeetingState {
     case 'MeetingResumed':
       return { ...state, phase: 'open' }
     case 'MeetingRecessed':
-      return { ...state, phase: 'recessed' }
+      return { ...state, phase: 'recessed', speaker: null }
     case 'MeetingAdjourned':
-      return { ...state, phase: 'adjourned' }
+      return { ...state, phase: 'adjourned', speaker: null }
     case 'ParticipantCheckedIn': {
       const record = event.payload.record
       if (!isAttendanceRecord(record)) throw new Error('Invalid attendance event payload')
@@ -76,7 +76,13 @@ function applyEvent(state: MeetingState, event: MeetingEvent): MeetingState {
       const participantId = asString(event.payload.participantId)
       const current = state.attendance[participantId]
       if (current === undefined) throw new Error('Cannot check out an unknown participant')
-      return withAttendance(state, {
+      const { pro, con, general } = state.recognitionQueues
+      const stays = (id: string) => id !== participantId
+      return withAttendance({
+        ...state,
+        speaker: state.speaker?.participantId === participantId ? null : state.speaker,
+        recognitionQueues: { pro: pro.filter(stays), con: con.filter(stays), general: general.filter(stays) },
+      }, {
         ...state.attendance,
         [participantId]: { ...current, checkedIn: false, active: false },
       })
@@ -109,6 +115,10 @@ function applyEvent(state: MeetingState, event: MeetingEvent): MeetingState {
     case 'AgendaAdvanced':
       return {
         ...state,
+        // Whoever waited to speak outside a motion wanted to speak on the item that is now done.
+        recognitionQueues: { ...state.recognitionQueues, general: [] },
+        speaker: state.speaker?.side === 'general' ? null : state.speaker,
+        pointsOfOrder: finalizeRuledPoints(state.pointsOfOrder, undefined),
         agenda: state.agenda.map((item) => {
           if (item.id === event.payload.completedItemId) return { ...item, status: 'completed' }
           if (item.id === event.payload.currentItemId) return { ...item, status: 'current' }
@@ -151,13 +161,15 @@ function applyEvent(state: MeetingState, event: MeetingEvent): MeetingState {
         },
       }
     }
+    case 'SpeakerFinished':
+      return { ...state, speaker: null }
     case 'MotionIntroduced':
     case 'MotionAmended':
       return {
         ...state,
         motions: { ...state.motions, [event.payload.motion.id]: { ...event.payload.motion } },
         motionStack: [...state.motionStack, event.payload.motion.id],
-        recognitionQueues: emptyRecognitionQueues(),
+        recognitionQueues: withoutDebateQueues(state),
         speaker: null,
         debate: null,
         pointsOfOrder: finalizeRuledPoints(state.pointsOfOrder, state.motionStack.at(-1)),
@@ -386,18 +398,18 @@ function completeMotion(state: MeetingState, motionId: string, status: 'withdraw
       },
     },
     motionStack: state.motionStack.filter((id) => id !== motionId),
-    recognitionQueues: emptyRecognitionQueues(),
+    recognitionQueues: withoutDebateQueues(state),
     speaker: null,
     debate: null,
     pointsOfOrder: finalizeRuledPoints(state.pointsOfOrder, motionId),
   }
 }
 
+/** Rulings can be appealed until the meeting moves on from what was before it, which may have been no motion at all. */
 function finalizeRuledPoints(
   points: MeetingState['pointsOfOrder'],
   outgoingMotionId: string | undefined,
 ): MeetingState['pointsOfOrder'] {
-  if (outgoingMotionId === undefined) return points
   return Object.fromEntries(Object.entries(points).map(([id, point]) => [
     id,
     point.motionId === outgoingMotionId && point.status === 'ruled' && point.appeal === undefined
@@ -406,8 +418,9 @@ function finalizeRuledPoints(
   ]))
 }
 
-function emptyRecognitionQueues(): MeetingState['recognitionQueues'] {
-  return { pro: [], con: [] }
+/** Who wanted to speak for or against depends on the motion. The general queue waits until no motion is pending again. */
+function withoutDebateQueues(state: MeetingState): MeetingState['recognitionQueues'] {
+  return { pro: [], con: [], general: state.recognitionQueues.general }
 }
 
 function deactivateParticipants(

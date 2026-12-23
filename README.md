@@ -18,9 +18,10 @@ profiles. It does not bundle or reproduce prose from *Robert's Rules of Order*.
   `packages/meeting-domain/fixtures/`.
 - **Meeting lifecycle:** open, recess, resume and adjourn; check-in and
   check-out, alternates and quorum; agenda adoption and advance.
-- **Floor procedure:** a recognition queue, motions (second, amend, withdraw,
-  table, dispose), debate with deadlines, points of order, rulings, appeals and
-  chair corrections.
+- **Floor procedure:** motions (second, amend, withdraw, table, dispose), debate
+  with deadlines, points of order, rulings, appeals and chair corrections.
+  People queue to speak for or against a motion, or in one line while there is
+  no motion.
 - **Voting:** counted, roll-call, weighted, plurality and ranked-choice votes.
   There is no secret ballot. In a roll call everyone sees each vote. In the
   others, participants see who voted but not how, and whoever runs the server

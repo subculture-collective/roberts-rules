@@ -19,8 +19,9 @@ export function Question() {
       {parent && <div className="mt-3 text-ink-muted"><p className="font-bold">The motion it would change:</p><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{parent.text}</p></div>}
       <p className="mt-3 text-ink-muted">Moved by {name(question.moverId, 'you')}{question.seconderId ? `, seconded by ${name(question.seconderId, 'you')}` : ''}.</p>
       {question.status === 'pendingSecond' && <p className="mt-3 font-bold">This needs a second before it can be discussed.</p>}
-      <Debate/>
-      <PointOfOrder/>
+      <DebateClock/>
+      <CurrentSpeaker/>
+      <PointsOfOrder/>
       {vote && <div className="mt-4 space-y-2" aria-live="polite">
         {vote.status === 'open' && <Notice tone="ok">Voting is open. {Object.keys(vote.ballots).length} of {voters} have voted.</Notice>}
         {vote.status === 'closed' && <Notice>Voting is closed. The result has not been announced yet.</Notice>}
@@ -29,25 +30,29 @@ export function Question() {
         {vote.method !== 'plurality' && vote.method !== 'rankedChoice' && <p className="text-ink-muted">To pass, it needs {thresholdLabel(vote.rule.threshold)} of the yes and no votes.</p>}
       </div>}
     </>}
+    {!question && <><CurrentSpeaker/><PointsOfOrder/></>}
   </section>;
 }
 
-function Debate() {
-  const { state, profile, me, name } = useFloor();
+function DebateClock() {
+  const { debate } = useFloor().state;
   const now = useServerTime();
-  const { debate, speaker } = state;
   // The clocks can differ by a second, so never show more than the whole debate.
   const left = debate?.status === 'open' ? Date.parse(debate.closesAt) - Math.max(now, Date.parse(debate.openedAt)) : undefined;
-  const limit = profile.debate.speakerSeconds;
-  return <>
-    {left !== undefined && <p className="mt-4 text-lg tabular-nums">{left > 0 ? <>Debate time left: <strong>{clock(left)}</strong></> : <strong>Debate time is over.</strong>}</p>}
-    {speaker && <p className="mt-2 text-lg tabular-nums"><strong>{name(speaker.participantId)}</strong> {speaker.participantId === me.actorId ? 'are' : 'is'} speaking {speaker.side === 'pro' ? 'for' : 'against'}: {clock(now - Date.parse(speaker.recognizedAt))}{limit ? ` of ${clock(limit * 1_000)}` : ''}</p>}
-  </>;
+  return left === undefined ? null : <p className="mt-4 text-lg tabular-nums">{left > 0 ? <>Debate time left: <strong>{clock(left)}</strong></> : <strong>Debate time is over.</strong>}</p>;
 }
 
-function PointOfOrder() {
+function CurrentSpeaker() {
+  const { state: { speaker }, profile, me, name } = useFloor();
+  const now = useServerTime();
+  const limit = profile.debate.speakerSeconds;
+  return speaker && <p className="mt-2 text-lg tabular-nums"><strong>{name(speaker.participantId)}</strong> {speaker.participantId === me.actorId ? 'are' : 'is'} speaking{{ pro: ' for', con: ' against', general: '' }[speaker.side]}: {clock(now - Date.parse(speaker.recognizedAt))}{limit ? ` of ${clock(limit * 1_000)}` : ''}</p>;
+}
+
+/** The points raised on this motion. With no motion, only those still open, because earlier ones belong to business that is done. */
+function PointsOfOrder() {
   const { state, question, name } = useFloor();
-  const points = Object.values(state.pointsOfOrder).filter((point) => point.motionId === question?.id);
+  const points = Object.values(state.pointsOfOrder).filter((point) => question ? point.motionId === question.id : point.motionId === undefined && point.status !== 'final');
   return points.map((point) => <div key={point.id} className="mt-4 border-l-4 border-brand pl-3 [overflow-wrap:anywhere]">
     <p><strong>Point of order</strong> from {name(point.raiserId, 'you')}: {point.text}</p>
     {point.ruling && <p>The chair {point.ruling === 'upheld' ? 'agreed with' : 'rejected'} the point: {point.rulingReason}</p>}

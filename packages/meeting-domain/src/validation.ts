@@ -4,7 +4,7 @@ const roles = new Set<MeetingRole>(['administrator','chair','parliamentarian','s
 const fields: Record<MeetingCommand['type'], readonly string[]> = {
   InitializeMeeting:['meetingId'], OpenMeeting:[], RecessMeeting:[], ResumeMeeting:[], AdjournMeeting:[],
   CheckInParticipant:['participantId','participantRole','alternateFor'], CheckOutParticipant:['participantId'], ActivateAlternate:['alternateId','delegateId'],
-  AdoptAgenda:['items'], AdvanceAgenda:[], JoinRecognitionQueue:['side'], WithdrawRecognitionQueue:['side'], ReorderRecognitionQueue:['side','participantIds'], RecognizeSpeaker:['side','participantId'],
+  AdoptAgenda:['items'], AdvanceAgenda:[], JoinRecognitionQueue:['side'], WithdrawRecognitionQueue:['side'], ReorderRecognitionQueue:['side','participantIds'], RecognizeSpeaker:['side','participantId'], FinishSpeaking:[],
   IntroduceMotion:['motionId','text'], SecondMotion:['motionId'], AmendMotion:['motionId','text','parentId','replacementText'], WithdrawMotion:['motionId','reason'],
   TableMotion:['motionId','reason'], DisposeMotion:['motionId','disposition','result'], OpenDebate:['motionId','closesAt','durationSeconds'], CloseDebate:['motionId','reason'],
   RaisePointOfOrder:['pointId','text'], RuleOnPointOfOrder:['pointId','ruling','reason'], AppealRuling:['pointId','appealId','grounds'],
@@ -123,4 +123,4 @@ function integer(value: unknown, name: string, minimum: number) { if (!Number.is
 function string(value: unknown, name: string): asserts value is string { if (typeof value !== 'string') throw new Error(`${name} must be a string`); if (value.length > MAX_TEXT) throw new Error(`${name} is too long`) }
 function optionalString(value: unknown, name: string) { if (value !== undefined) string(value, name) }
 function stringArray(value: unknown, name: string): asserts value is string[] { if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) throw new Error(`${name} must be a string array`) }
-function side(value: unknown) { if (value !== 'pro' && value !== 'con') throw new Error('command.side is invalid') }
+function side(value: unknown) { if (value !== 'pro' && value !== 'con' && value !== 'general') throw new Error('command.side is invalid') }
