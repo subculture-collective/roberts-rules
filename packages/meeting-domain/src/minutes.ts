@@ -8,6 +8,8 @@ export interface MinutesMotion {
   originalText?: string
   /** Who voted how is kept for a roll call only. Other votes have no ballots here. */
   votes: readonly VoteState[]
+  /** Set if it came back after it had ended (ADR 0016): each time, how it had ended, the votes until then, and when it came back. */
+  earlier?: readonly { motion: Motion; votes: readonly VoteState[]; reopenedAt: string; how: 'takeUp' | 'reconsider' }[]
   amendments: readonly MinutesMotion[]
 }
 
@@ -42,7 +44,14 @@ export function draftMinutes(profile: RulesProfile, events: readonly MeetingEven
   const changedAt: string[] = []
   const order: ({ motionId: string } | { pointId: string })[] = []
 
+  const earlier = new Map<string, NonNullable<MinutesMotion['earlier']>[number][]>()
+  const votesOn = (motionId: string) => Object.values(state.votes).filter((vote) => vote.motionId === motionId && !vote.superseded).map((vote) => vote.method === 'rollCall' ? vote : { ...vote, ballots: {} })
+
   for (const event of events) {
+    if (event.type === 'MotionReopened') {
+      const { motionId, byMotionId } = event.payload
+      earlier.set(motionId, [...earlier.get(motionId) ?? [], { motion: state.motions[motionId]!, votes: votesOn(motionId), reopenedAt: event.occurredAt, how: state.motions[byMotionId]!.reopens!.how }])
+    }
     state = reduce(state, event)
     const at = event.occurredAt
     switch (event.type) {
@@ -75,7 +84,8 @@ export function draftMinutes(profile: RulesProfile, events: readonly MeetingEven
     return {
       motion,
       ...(original === motion.text ? {} : { originalText: original }),
-      votes: Object.values(state.votes).filter((vote) => vote.motionId === motionId).map((vote) => vote.method === 'rollCall' ? vote : { ...vote, ballots: {} }),
+      votes: votesOn(motionId),
+      ...(earlier.has(motionId) ? { earlier: earlier.get(motionId)! } : {}),
       amendments: [...proposed.values()].filter(({ parentId }) => parentId === motionId).map(({ id }) => describe(id)),
     }
   }

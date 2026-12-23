@@ -201,6 +201,18 @@ function applyEvent(state: MeetingState, event: MeetingEvent): MeetingState {
           [event.payload.motionId]: { ...state.motions[event.payload.motionId]!, text: event.payload.text },
         },
       }
+    case 'MotionReopened': {
+      const motion = { ...state.motions[event.payload.motionId]!, status: 'active' as const }
+      delete motion.completionReason
+      delete motion.disposition
+      delete motion.result
+      return {
+        ...state,
+        motions: { ...state.motions, [motion.id]: motion },
+        motionStack: [...state.motionStack, motion.id],
+        votes: Object.fromEntries(Object.entries(state.votes).map(([id, vote]) => [id, vote.motionId === motion.id ? { ...vote, superseded: true as const } : vote])),
+      }
+    }
     case 'DebateOpened':
       return { ...state, debate: { ...event.payload.debate } }
     case 'DebateClosed':

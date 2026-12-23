@@ -19,6 +19,7 @@ Use ADRs for decisions that affect structure, dependencies, operations, security
 - [ADR 0013: An Operator Sets Up a Meeting and Hands Out Two Links](0013-an-operator-sets-up-a-meeting.md)
 - [ADR 0014: People Ask to Join and an Officer Lets Them In](0014-people-ask-to-join.md)
 - [ADR 0015: A Browser Holds Only Its Own Ballot](0015-a-browser-holds-only-its-own-ballot.md)
+- [ADR 0016: A Motion Brings Another One Back](0016-a-motion-brings-another-one-back.md)
 
 Suggested format:
 

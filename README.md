@@ -20,7 +20,8 @@ profiles. It does not bundle or reproduce prose from *Robert's Rules of Order*.
   check-out, alternates and quorum; adopting, following and
   changing the agenda.
 - **Floor procedure:** motions (second, amend, withdraw, table, dispose), debate
-  with deadlines, points of order, rulings, appeals and chair corrections.
+  with deadlines, points of order, rulings, appeals and chair corrections. A
+  meeting can take up a tabled motion again or reconsider a decision.
   People queue to speak for or against a motion, or in one line while there is
   no motion.
 - **Voting:** counted, roll-call, weighted, plurality and ranked-choice votes.
@@ -126,6 +127,14 @@ input:
 ```sh
 make pilot-meeting ARGS='--title "Convention" --chair "Rosa" --secretary "Eugene" --rules -' < rules.json
 ```
+
+A rules file can also have these settings, which the example leaves out:
+
+- `"reconsider": { "movers": "anyone", "threshold": "two-thirds" }` says who may
+  move to reconsider a decision, and what that motion needs to pass. Without it,
+  only someone who voted for the outcome may move it, and the usual majority
+  decides. `movers` is `prevailingSide` or `anyone`; `threshold` is optional and
+  names an entry in `thresholds`.
 
 `--organization <did>` names the DSA organization the meeting belongs to.
 

@@ -52,5 +52,6 @@ describe('validateRulesProfile', () => {
   it.each([
     [{ id: ' ' }, 'profile.id'], [{ version: 0 }, 'profile.version'], [{ extra: 1 }, 'profile.extra is not allowed'], [{ voteMethods: ['applause'] }, 'profile.voteMethods'],
     [{ thresholds: { most: { numerator: 3, denominator: 2, basis: 'votesCast' } } }, 'profile.thresholds.most must not exceed one'], [{ tiePolicy: 'coin' }, 'profile.tiePolicy'],
+    [{ reconsider: { movers: 'nobody' } }, 'profile.reconsider.movers'], [{ reconsider: { movers: 'anyone', threshold: 'most' } }, 'profile.reconsider.threshold must be named in profile.thresholds'],
   ])('rejects %j', (change, message) => expect(() => validateRulesProfile({ ...profile, ...change })).toThrow(message))
 })

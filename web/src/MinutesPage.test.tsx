@@ -66,6 +66,23 @@ describe('MinutesPage', () => {
     expect(screen.getByText(/The meeting is not over/)).toBeTruthy();
   });
 
+  it('tells how a motion ended before it came back, and how it ended then', async () => {
+    const lines = await minutesOf({ business: [
+      { type: 'motion', entry: { motion: motion({ text: 'Hold a picnic', disposition: 'Rejected by voice vote' }), votes: [], amendments: [], earlier: [
+        { motion: motion({ text: 'Hold a picnic', status: 'tabled', completionReason: 'Waiting for the budget' }), votes: [], reopenedAt: at(19, 40), how: 'takeUp' },
+        { motion: motion({ text: 'Hold a picnic', disposition: 'Adopted: 2 yes, 1 no, 0 abstaining' }), votes: [vote({ method: 'rollCall', result: 'adopted', yes: 2, ballots: { ana: { choice: 'yes' } } as unknown as VoteState['ballots'] })], reopenedAt: at(20, 5), how: 'reconsider' },
+      ] } },
+      { type: 'motion', entry: { motion: motion({ id: 'r', text: 'Reconsider: Hold a picnic', reopens: { motionId: 'm', how: 'reconsider' }, disposition: 'Adopted by voice vote' }), votes: [], amendments: [] } },
+    ] });
+    expect(lines.slice(lines.indexOf('Business') + 1)).toEqual([
+      'Motion: Hold a picnic', 'Moved by Ana Ruiz.',
+      'Tabled: Waiting for the budget. The meeting took it up again at 7:40 PM.',
+      'Roll call: Ana Ruiz, yes.', 'Adopted: 2 yes, 1 no, 0 abstaining. The meeting agreed to reconsider it at 8:05 PM.',
+      'Rejected by voice vote.',
+      'Motion to bring one back: Reconsider: Hold a picnic', 'Moved by Ana Ruiz.', 'Adopted by voice vote.',
+    ]);
+  });
+
   it('says why there is nothing to show', async () => {
     const refuse = (code: string) => { cleanup(); render(<MinutesPage meetingId="m" action={{ minutes: async () => { throw new MeetingActionError(code); } }}/>); };
     refuse('ROLE_FORBIDDEN');

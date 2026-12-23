@@ -75,4 +75,22 @@ describe('draftMinutes', () => {
     expect(business[1]).toMatchObject({ point: { text: 'The door is locked', ruling: 'upheld' } })
     expect(business[2]).toEqual({ type: 'motion', entry: { motion: expect.objectContaining({ status: 'pendingSecond' }), votes: [], amendments: [] } })
   })
+
+  it('keeps how a motion ended each time before it came back', () => {
+    run(arrive('ana'), arrive('ben'), ['rosa', { type: 'OpenMeeting' }], ['ana', { type: 'IntroduceMotion', motionId: 'main', text: 'Hold a picnic' }], ['ben', { type: 'SecondMotion', motionId: 'main' }],
+      ['rosa', { type: 'TableMotion', motionId: 'main', reason: 'Waiting for the budget' }],
+      ['ben', { type: 'MoveToReopen', motionId: 'again', targetId: 'main' }], ['ana', { type: 'SecondMotion', motionId: 'again' }], ['rosa', { type: 'DisposeMotion', motionId: 'again', disposition: 'Adopted', result: 'adopted' }])
+    const back = at(minute - 1)
+    vote('main', 'rollCall', { ana: 'yes', ben: 'yes' })
+    run(['rosa', { type: 'DisposeMotion', motionId: 'main', disposition: 'Adopted: 2 yes' }],
+      ['ben', { type: 'MoveToReopen', motionId: 'rethink', targetId: 'main' }], ['ana', { type: 'SecondMotion', motionId: 'rethink' }], ['rosa', { type: 'DisposeMotion', motionId: 'rethink', disposition: 'Adopted', result: 'adopted' }])
+    const [main, again, rethink] = draftMinutes(profile, events).business.map((item) => item.type === 'motion' ? item.entry : undefined)
+    expect(main).toMatchObject({ motion: { status: 'active' }, votes: [], earlier: [
+      { motion: { status: 'tabled', completionReason: 'Waiting for the budget' }, votes: [], how: 'takeUp' },
+      { motion: { status: 'disposed', disposition: 'Adopted: 2 yes' }, votes: [{ method: 'rollCall', yes: 2, ballots: { ana: { choice: 'yes' }, ben: { choice: 'yes' } } }], how: 'reconsider' },
+    ] })
+    expect(main!.earlier![0]!.reopenedAt).toBe(back)
+    expect(main!.motion).not.toHaveProperty('disposition')
+    expect([again, rethink]).toMatchObject([{ motion: { text: 'Take up again: Hold a picnic' } }, { motion: { text: 'Reconsider: Hold a picnic' } }])
+  })
 })
