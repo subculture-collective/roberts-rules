@@ -2,24 +2,26 @@ import type { RecognitionSide } from '@subculture/roberts-rules-meeting-domain';
 import { Button, FormAction, Panel } from '../ui';
 import { useFloor } from './context';
 
-const sides = { pro: 'for', con: 'against' } as const satisfies Record<RecognitionSide, string>;
+const sides = { pro: ' for', con: ' against', general: '' } as const satisfies Record<RecognitionSide, string>;
 const id = () => crypto.randomUUID();
 
 /** What a voting member can do at this moment. */
 export function MemberActions() {
-  const { state, question, vote, may, send, disabled } = useFloor();
-  const ruled = Object.values(state.pointsOfOrder).find((point) => point.status === 'ruled' && !point.appeal);
+  const { state, me, question, vote, may, send, disabled } = useFloor();
+  const ruled = Object.values(state.pointsOfOrder).filter((point) => point.status === 'ruled' && !point.appeal).at(-1);
   const queue = (Object.keys(sides) as RecognitionSide[]).flatMap((side) => [
-    may({ type: 'JoinRecognitionQueue', side }) && <Button key={side} disabled={disabled} onClick={() => void send({ type: 'JoinRecognitionQueue', side })}>Ask to speak {sides[side]}</Button>,
-    may({ type: 'WithdrawRecognitionQueue', side }) && <Button key={`leave-${side}`} disabled={disabled} onClick={() => void send({ type: 'WithdrawRecognitionQueue', side })}>Stop asking to speak {sides[side]}</Button>,
+    may({ type: 'JoinRecognitionQueue', side }) && <Button key={side} disabled={disabled} onClick={() => void send({ type: 'JoinRecognitionQueue', side })}>Ask to speak{sides[side]}</Button>,
+    may({ type: 'WithdrawRecognitionQueue', side }) && <Button key={`leave-${side}`} disabled={disabled} onClick={() => void send({ type: 'WithdrawRecognitionQueue', side })}>Stop asking to speak{sides[side]}</Button>,
   ]);
   const actions = [
+    me.role !== 'chair' && may({ type: 'FinishSpeaking' })
+      && <Button key="done" look="main" disabled={disabled} onClick={() => void send({ type: 'FinishSpeaking' })}>I am done speaking</Button>,
     question && may({ type: 'SecondMotion', motionId: question.id })
       && <Button key="second" look="main" disabled={disabled} onClick={() => void send({ type: 'SecondMotion', motionId: question.id })}>Second this</Button>,
     may({ type: 'IntroduceMotion', motionId: 'new', text: 'new' })
       && <FormAction key="motion" label="Make a motion" disabled={disabled} fields={[{ kind: 'long', name: 'text', label: 'What should the meeting decide?' }]}
         onSubmit={({ text }) => send({ type: 'IntroduceMotion', motionId: id(), text })}/>,
-    ...(question?.status === 'active' && !vote ? queue : []),
+    ...(!question || (question.status === 'active' && !vote) ? queue : []),
     question && may({ type: 'AmendMotion', motionId: 'new', parentId: question.id, text: 'new' })
       && <FormAction key="amend" label="Propose an amendment" disabled={disabled} fields={[
         { kind: 'long', name: 'text', label: 'What do you want to change?' },

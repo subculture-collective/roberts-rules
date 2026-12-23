@@ -142,6 +142,86 @@ describe('calling on speakers', () => {
   })
 })
 
+describe('while no motion is pending', () => {
+  const decideMain = () => chair({ type: 'DisposeMotion', motionId: 'main', disposition: 'Adopted by voice vote', result: 'adopted' })
+  beforeEach(() => {
+    start()
+    decideMain()
+    chair({ type: 'AdoptAgenda', items: [{ id: 'report', title: "Treasurer's report" }, { id: 'news', title: 'Announcements' }] })
+  })
+
+  it('lets members queue in one line, and the chair call on them and end their turn', () => {
+    expect(member(3, { type: 'JoinRecognitionQueue', side: 'pro' })).toMatchObject({ accepted: false, code: 'NO_ACTIVE_QUESTION' })
+    for (const number of [3, 4, 5]) expect(member(number, { type: 'JoinRecognitionQueue', side: 'general' }).accepted).toBe(true)
+    expect(member(3, { type: 'JoinRecognitionQueue', side: 'general' })).toMatchObject({ code: 'ALREADY_QUEUED' })
+    expect(member(5, { type: 'WithdrawRecognitionQueue', side: 'general' }).accepted).toBe(true)
+    expect(chair({ type: 'ReorderRecognitionQueue', side: 'general', participantIds: ['member-4', 'member-3'] }).accepted).toBe(true)
+    const seen = state.version
+    expect(chair({ type: 'RecognizeSpeaker', side: 'general', participantId: 'member-4' }).accepted).toBe(true)
+    expect(state).toMatchObject({ speaker: { participantId: 'member-4', side: 'general' }, recognitionQueues: { general: ['member-3'] } })
+    expect(member(3, { type: 'FinishSpeaking' })).toMatchObject({ code: 'ROLE_FORBIDDEN' })
+    expect(member(4, { type: 'FinishSpeaking' }).accepted).toBe(true)
+    expect(state.speaker).toBeNull()
+    expect(chair({ type: 'FinishSpeaking' })).toMatchObject({ code: 'INVALID_COMMAND' })
+    chair({ type: 'RecognizeSpeaker', side: 'general', participantId: 'member-3' })
+    // A turn that ends does not interrupt someone who was about to make a motion.
+    expect(chair({ type: 'FinishSpeaking' }).accepted).toBe(true)
+    expect(member(1, { type: 'IntroduceMotion', motionId: 'next', text: 'Buy a tent' }, seen).accepted).toBe(true)
+  })
+
+  it('keeps the general queue while a motion is decided, and empties it with the agenda item', () => {
+    for (const number of [3, 4]) member(number, { type: 'JoinRecognitionQueue', side: 'general' })
+    chair({ type: 'RecognizeSpeaker', side: 'general', participantId: 'member-3' })
+    member(3, { type: 'IntroduceMotion', motionId: 'accept', text: 'Accept the report' })
+    expect(state).toMatchObject({ speaker: null, recognitionQueues: { general: ['member-4'] } })
+    expect(chair({ type: 'RecognizeSpeaker', side: 'general', participantId: 'member-4' })).toMatchObject({ code: 'INVALID_COMMAND' })
+    expect(member(5, { type: 'JoinRecognitionQueue', side: 'general' })).toMatchObject({ code: 'INVALID_COMMAND' })
+    member(2, { type: 'SecondMotion', motionId: 'accept' })
+    chair({ type: 'DisposeMotion', motionId: 'accept', disposition: 'Adopted by voice vote', result: 'adopted' })
+    expect(chair({ type: 'RecognizeSpeaker', side: 'general', participantId: 'member-4' }).accepted).toBe(true)
+    member(5, { type: 'JoinRecognitionQueue', side: 'general' })
+    chair({ type: 'AdvanceAgenda' })
+    expect(state).toMatchObject({ speaker: null, recognitionQueues: { general: [] } })
+  })
+
+  it('takes a point of order, with or without quorum, and settles it before a new motion', () => {
+    for (const number of [2, 3, 4, 5]) member(number, { type: 'CheckOutParticipant', participantId: `member-${number}` })
+    expect(state.quorum.met).toBe(false)
+    expect(member(1, { type: 'RaisePointOfOrder', pointId: 'p', text: 'There is no quorum' }).accepted).toBe(true)
+    expect(state.pointsOfOrder.p!.motionId).toBeUndefined()
+    send('secretary', 'secretary', { type: 'CheckInParticipant', participantId: 'member-2', participantRole: 'delegate' })
+    expect(member(1, { type: 'IntroduceMotion', motionId: 'next', text: 'Buy a tent' })).toMatchObject({ explanation: 'The point of order must be settled first' })
+    expect(chair({ type: 'RuleOnPointOfOrder', pointId: 'p', ruling: 'denied', reason: 'Two are enough' }).accepted).toBe(true)
+    expect(member(1, { type: 'AppealRuling', pointId: 'p', appealId: 'a' }).accepted).toBe(true)
+    expect(member(1, { type: 'IntroduceMotion', motionId: 'next', text: 'Buy a tent' }).accepted).toBe(false)
+    expect(chair({ type: 'RecordAppealOutcome', pointId: 'p', appealId: 'a', outcome: 'sustained', reason: 'By voice vote' }).accepted).toBe(true)
+    expect(member(1, { type: 'IntroduceMotion', motionId: 'next', text: 'Buy a tent' }).accepted).toBe(true)
+  })
+
+  it.each([
+    ['a motion', () => { member(1, { type: 'IntroduceMotion', motionId: 'next', text: 'Buy a tent' }); chair({ type: 'WithdrawMotion', motionId: 'next', reason: 'No second' }) }],
+    ['the next agenda item', () => { chair({ type: 'AdvanceAgenda' }) }],
+  ])('does not take an appeal once the meeting went on to %s', (_what, goOn) => {
+    member(1, { type: 'RaisePointOfOrder', pointId: 'p', text: 'The room is too loud' })
+    chair({ type: 'RuleOnPointOfOrder', pointId: 'p', ruling: 'upheld', reason: 'It is' })
+    goOn()
+    expect(state.motionStack).toEqual([])
+    expect(member(2, { type: 'AppealRuling', pointId: 'p', appealId: 'a' })).toMatchObject({ explanation: 'Named point has no appealable ruling' })
+  })
+
+  it('forgets someone who left, and stops the clock for a recess', () => {
+    for (const number of [3, 4, 5]) member(number, { type: 'JoinRecognitionQueue', side: 'general' })
+    chair({ type: 'RecognizeSpeaker', side: 'general', participantId: 'member-3' })
+    member(4, { type: 'CheckOutParticipant', participantId: 'member-4' })
+    expect(state).toMatchObject({ speaker: { participantId: 'member-3' }, recognitionQueues: { general: ['member-5'] } })
+    member(3, { type: 'CheckOutParticipant', participantId: 'member-3' })
+    expect(state.speaker).toBeNull()
+    chair({ type: 'RecognizeSpeaker', side: 'general', participantId: 'member-5' })
+    chair({ type: 'RecessMeeting' })
+    expect(state.speaker).toBeNull()
+  })
+})
+
 describe('officers who are voting members', () => {
   const secretary = (command: MeetingCommand) => send('secretary', 'secretary', command)
   const seat = (participantId: string) => secretary({ type: 'CheckInParticipant', participantId, participantRole: 'delegate' })

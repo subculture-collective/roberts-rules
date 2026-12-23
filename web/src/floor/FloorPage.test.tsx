@@ -151,6 +151,19 @@ describe('FloorPage', () => {
     expect(screen.getByText(/The ruling was overturned/)).toBeTruthy();
   });
 
+  it('runs a report and a point of order while there is no motion', async () => {
+    open(); look('ana'); await press('Ask to speak'); expect(button('Ask to speak for')).toBeNull(); expect(button('Stop asking to speak')).toBeTruthy();
+    look('chair'); await press('Call on ana'); expect(screen.getByText(/is speaking:/)).toBeTruthy(); expect(button("End the speaker's turn")).toBeTruthy();
+    look('ben'); expect(button('I am done speaking')).toBeNull();
+    await press('Raise a point of order'); await fill('Raise a point of order', { 'Which rule is not being followed?': 'I cannot hear the report' });
+    expect(button('Make a motion')).toBeNull();
+    look('chair'); await press('Rule on the point of order'); await fill('Rule on the point of order', { Ruling: 'upheld', Reason: 'Please speak up' });
+    expect(screen.getByText(/The chair agreed with the point: Please speak up/)).toBeTruthy();
+    look('ana'); await press('I am done speaking'); expect(state.speaker).toBeNull();
+    look('ben'); await press('Make a motion'); await fill('Make a motion', { 'What should the meeting decide?': 'Accept the report' });
+    expect(screen.queryByText(/I cannot hear the report/)).toBeNull(); expect(screen.queryByText('Waiting to speak')).toBeNull();
+  });
+
   it('checks people in and out, and seats an alternate', async () => {
     open(); as('secretary', { type: 'CheckInParticipant', participantId: 'alt', participantRole: 'alternate', alternateFor: 'cam' }); look('secretary');
     expect(button('Let vote')).toBeNull();

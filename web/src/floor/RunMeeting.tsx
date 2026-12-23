@@ -30,6 +30,7 @@ export function RunMeeting() {
         { kind: 'choice', name: 'outcome', label: 'Decision', options: [{ value: 'sustained', label: "Keep the chair's ruling" }, { value: 'overturned', label: "Overturn the chair's ruling" }] },
         { kind: 'text', name: 'reason', label: 'How it was decided', value: 'By voice vote' },
       ]} onSubmit={({ outcome, reason }) => send({ type: 'RecordAppealOutcome', pointId: appealed.id, appealId: appealed.appeal!.id, outcome: outcome as 'sustained', reason })}/>,
+    me.role === 'chair' && act("End the speaker's turn", { type: 'FinishSpeaking' }),
     may({ type: 'OpenDebate', motionId, durationSeconds: 60 })
       && <FormAction key="debate" label="Open debate" disabled={disabled} fields={[{ kind: 'number', name: 'minutes', label: 'Minutes', min: 1, max: 240, value: String(Math.max(1, Math.round(profile.debate.defaultDurationSeconds / 60))) }]}
         onSubmit={({ minutes }) => send({ type: 'OpenDebate', motionId, durationSeconds: Number(minutes) * 60 })}/>,
