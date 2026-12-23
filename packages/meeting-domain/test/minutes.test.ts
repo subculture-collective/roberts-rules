@@ -48,6 +48,13 @@ describe('draftMinutes', () => {
     expect(draftMinutes(profile, events).attendance[0]).not.toHaveProperty('leftAt')
   })
 
+  it('says when the agenda changed, and what it was before', () => {
+    run(arrive('ana'), arrive('ben'), ['rosa', { type: 'OpenMeeting' }], ['rosa', { type: 'AdoptAgenda', items: [{ id: 'a', title: 'Reports' }, { id: 'b', title: 'Elections' }] }])
+    expect(draftMinutes(profile, events)).not.toHaveProperty('agendaChanges')
+    run(['rosa', { type: 'ChangeAgenda', items: [{ id: 'c', title: 'Picnic' }, { id: 'b', title: 'Elections' }] }], ['rosa', { type: 'AdvanceAgenda' }], ['rosa', { type: 'ChangeAgenda', items: [] }])
+    expect(draftMinutes(profile, events)).toMatchObject({ agenda: ['Reports', 'Picnic'], agendaChanges: { adopted: ['Reports', 'Elections'], at: [at(5), at(7)] } })
+  })
+
   it('gives each motion as it ended, with its amendments and votes', () => {
     run(arrive('ana'), arrive('ben'), ['rosa', { type: 'OpenMeeting' }],
       ['ana', { type: 'IntroduceMotion', motionId: 'main', text: 'Hold a picnic' }], ['ben', { type: 'SecondMotion', motionId: 'main' }],

@@ -1,5 +1,6 @@
 import type {
   AcceptedDecision,
+  AgendaItem,
   AttendanceRecord,
   BallotRecord,
   CandidateBallotRecord,
@@ -149,18 +150,20 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
     case 'AdoptAgenda': {
       const invalid = validateFloorOperation(state, envelope, ['chair'])
       if (invalid) return invalid
-      const items = envelope.command.items.map((item, index) => ({
-        id: item.id.trim(),
-        title: item.title.trim(),
-        status: index === 0 ? 'current' as const : 'pending' as const,
-      }))
-      const ids = items.map((item) => item.id)
-      if (ids.length === 0 || ids.some((id) => id === '') || items.some((item) => item.title === '')
-        || new Set(ids).size !== ids.length) {
-        return reject('INVALID_COMMAND', 'Agenda item IDs and titles must be non-empty, and IDs must be unique')
-      }
+      const items = agendaWith([], envelope.command.items)
+      if (!items || items.length === 0) return reject('INVALID_COMMAND', 'Agenda item IDs and titles must be non-empty, and IDs must be unique')
       if (state.agenda.length > 0) return reject('INVALID_COMMAND', 'The agenda has already been adopted')
       return accept([event(envelope, state.version + 1, 0, 'AgendaAdopted', { items })])
+    }
+    case 'ChangeAgenda': {
+      const invalid = validateFloorOperation(state, envelope, ['chair'])
+      if (invalid) return invalid
+      if (state.agenda.length === 0) return reject('INVALID_COMMAND', 'There is no agenda to change yet')
+      const items = agendaWith(state.agenda.filter((item) => item.status !== 'pending'), envelope.command.items)
+      if (!items) return reject('INVALID_COMMAND', 'Agenda item IDs and titles must be non-empty, and IDs must be unique')
+      const same = items.length === state.agenda.length && items.every((item, index) => item.id === state.agenda[index]!.id && item.title === state.agenda[index]!.title)
+      if (same) return reject('INVALID_COMMAND', 'The agenda would stay the same')
+      return accept([event(envelope, state.version + 1, 0, 'AgendaChanged', { items })])
     }
     case 'AdvanceAgenda': {
       const invalid = validateFloorOperation(state, envelope, ['chair'])
@@ -504,6 +507,16 @@ function withoutHiddenBallots(votes: MeetingState['votes']): MeetingState['votes
   return Object.fromEntries(Object.entries(votes).map(([id, vote]) => [id, { ...vote, ballots: Object.fromEntries(Object.entries(vote.ballots).filter(([, ballot]) => !isHidden(ballot))) }]))
 }
 
+/** The items that came up already, then the new ones. The first new item is current when none is. Undefined if an item is not valid. */
+function agendaWith(started: readonly AgendaItem[], added: readonly { id: string; title: string }[]): AgendaItem[] | undefined {
+  const hasCurrent = started.some((item) => item.status === 'current')
+  const items = [...started, ...added.map((item, index) => ({
+    id: item.id.trim(), title: item.title.trim(), status: index === 0 && !hasCurrent ? 'current' as const : 'pending' as const,
+  }))]
+  const valid = items.every((item) => item.id !== '' && item.title !== '') && new Set(items.map((item) => item.id)).size === items.length
+  return valid ? items : undefined
+}
+
 /** The yes-or-no vote taken on a motion. Choosing between candidates does not adopt or reject anything. */
 function binaryVote(state: MeetingState, motionId: string | undefined) {
   return Object.values(state.votes).find((vote) => vote.motionId === motionId && vote.method !== 'plurality' && vote.method !== 'rankedChoice')
@@ -601,7 +614,7 @@ function eventSupportsCorrection(
       && affectedEvent.payload.motion.id === patch.motionId
   }
   if (patch.type === 'agendaTitle') {
-    return affectedEvent.type === 'AgendaAdopted'
+    return (affectedEvent.type === 'AgendaAdopted' || affectedEvent.type === 'AgendaChanged')
       && affectedEvent.payload.items.some((item) => item.id === patch.itemId)
   }
   return affectedEvent.type === 'MotionDisposed'

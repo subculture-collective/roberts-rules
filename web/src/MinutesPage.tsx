@@ -45,7 +45,7 @@ export function MinutesPage({ meetingId, action }: { meetingId: string; action?:
 }
 
 function MinutesText({ minutes, info, officers }: MeetingMinutes) {
-  const { openedAt, adjournedAt, recesses, quorum, attendance, agenda, business } = minutes;
+  const { openedAt, adjournedAt, recesses, quorum, attendance, agenda, agendaChanges, business } = minutes;
   const name: Name = (id) => info.names[id] ?? id;
   const holding = (role: 'chair' | 'secretary') => officers.filter((officer) => officer.role === role).map(({ participantId }) => name(participantId)).join(', ');
   const present = (roles: readonly MeetingRole[]) => attendance.filter(({ role }) => roles.includes(role));
@@ -63,7 +63,8 @@ function MinutesText({ minutes, info, officers }: MeetingMinutes) {
       {quorum.changes.map(({ at, met, present: count }) => <p key={at}>At {clockTime(at)}, {members(count)} present, and {met ? 'there was a quorum' : 'quorum was lost'}.</p>)}
       {recesses.map(({ startedAt, endedAt }) => <p key={startedAt}>The meeting was in recess from {clockTime(startedAt)}{endedAt ? ` to ${clockTime(endedAt)}` : ''}.</p>)}
     </section>
-    {agenda.length > 0 && <section className="space-y-2"><h2 className={heading}>Agenda</h2><ol className="list-decimal pl-6">{agenda.map((title, index) => <li key={index}>{title}</li>)}</ol></section>}
+    {agenda.length > 0 && <section className="space-y-2"><h2 className={heading}>Agenda</h2><ol className="list-decimal pl-6">{agenda.map((title, index) => <li key={index}>{title}</li>)}</ol>
+      {agendaChanges && <p>The agenda changed at {agendaChanges.at.map(clockTime).join(', ')}. It was adopted as: {agendaChanges.adopted.join('; ')}.</p>}</section>}
     <section className="space-y-4"><h2 className={heading}>Business</h2>
       {business.length === 0 && <p>No motions were made.</p>}
       {business.map((item) => item.type === 'motion' ? <MotionText key={item.entry.motion.id} entry={item.entry} name={name}/> : <PointText key={item.point.id} point={item.point} name={name}/>)}

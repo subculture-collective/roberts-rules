@@ -252,6 +252,16 @@ describe('FloorPage', () => {
     expect(screen.getByText('New business').closest('li')!.getAttribute('aria-current')).toBe('step');
   });
 
+  it('changes the items that are still to come, and keeps the ones that stay', async () => {
+    open(); look('chair'); await press('Set the agenda'); expect(button('Change the agenda')).toBeNull();
+    await fill('Set the agenda', { 'Agenda items': 'Reports\nElections\nPicnic' });
+    const picnic = state.agenda[2]!.id;
+    await press('Change the agenda'); expect((screen.getByLabelText('Items still to come') as HTMLTextAreaElement).value).toBe('Elections\nPicnic');
+    await fill('Change the agenda', { 'Items still to come': 'Picnic\nBudget' });
+    expect(state.agenda.map(({ title }) => title)).toEqual(['Reports', 'Picnic', 'Budget']); expect(state.agenda[1]!.id).toBe(picnic);
+    look('ana'); expect(button('Change the agenda')).toBeNull();
+  });
+
   it('calls the meeting and its people by name', () => {
     open(); as('ana', { type: 'IntroduceMotion', motionId: 'm', text: 'Hold a picnic' });
     page = render(<FloorPage desk={desk} state={state} profile={rules} info={{ title: 'December general meeting', organizationName: 'Example Chapter', names: { ana: 'Ana Ruiz' } }} me={{ actorId: 'ben', role: 'delegate' }}

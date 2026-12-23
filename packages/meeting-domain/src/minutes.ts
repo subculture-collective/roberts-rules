@@ -20,7 +20,10 @@ export interface Minutes {
   quorum: { required: number; atOpening?: number; changes: readonly { at: string; present: number; met: boolean }[] }
   /** `arrivedAt` is the first arrival. `leftAt` is set for people who were gone at the end. */
   attendance: readonly (Pick<AttendanceRecord, 'participantId' | 'role' | 'alternateFor'> & { arrivedAt: string; leftAt?: string })[]
+  /** As it was at the end. */
   agenda: readonly string[]
+  /** Set if the agenda changed after it was adopted: the titles as adopted, and when each change was made. */
+  agendaChanges?: { adopted: readonly string[]; at: readonly string[] }
   /** Main motions and points of order, in the order they came up. */
   business: readonly ({ type: 'motion'; entry: MinutesMotion } | { type: 'pointOfOrder'; point: PointOfOrder })[]
 }
@@ -35,6 +38,8 @@ export function draftMinutes(profile: RulesProfile, events: readonly MeetingEven
   const arrivals = new Map<string, string>()
   const departures = new Map<string, string>()
   const proposed = new Map<string, Motion>()
+  let adopted: readonly string[] = []
+  const changedAt: string[] = []
   const order: ({ motionId: string } | { pointId: string })[] = []
 
   for (const event of events) {
@@ -57,6 +62,8 @@ export function draftMinutes(profile: RulesProfile, events: readonly MeetingEven
         proposed.set(event.payload.motion.id, event.payload.motion)
         order.push({ motionId: event.payload.motion.id })
         break
+      case 'AgendaAdopted': adopted = event.payload.items.map(({ title }) => title); break
+      case 'AgendaChanged': changedAt.push(at); break
       case 'PointOfOrderRaised': order.push({ pointId: event.payload.point.id }); break
       default: break
     }
@@ -79,6 +86,7 @@ export function draftMinutes(profile: RulesProfile, events: readonly MeetingEven
     quorum: { required: state.quorum.required, ...(atOpening === undefined ? {} : { atOpening }), changes: quorumChanges },
     attendance: attendance(state, arrivals, departures),
     agenda: state.agenda.map(({ title }) => title),
+    ...(changedAt.length === 0 ? {} : { agendaChanges: { adopted, at: changedAt } }),
     business: order.flatMap((entry): Minutes['business'] => {
       if ('pointId' in entry) return [{ type: 'pointOfOrder', point: state.pointsOfOrder[entry.pointId]! }]
       return proposed.get(entry.motionId)!.parentId === undefined ? [{ type: 'motion', entry: describe(entry.motionId) }] : []

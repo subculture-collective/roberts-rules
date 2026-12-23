@@ -39,6 +39,11 @@ describe('MinutesPage', () => {
     ]);
   });
 
+  it('says that the agenda changed', async () => {
+    expect(await minutesOf({ agenda: ['Reports', 'Picnic'], agendaChanges: { adopted: ['Reports', 'Elections'], at: [at(19, 40), at(20, 5)] } }))
+      .toContain('The agenda changed at 7:40 PM, 8:05 PM. It was adopted as: Reports; Elections.');
+  });
+
   it('gives each motion its movers, changes, votes and outcome', async () => {
     const lines = await minutesOf({ openedAt: at(19, 0), quorum: { required: 1, atOpening: 2, changes: [] }, business: [
       { type: 'motion', entry: {
