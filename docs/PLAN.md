@@ -18,7 +18,7 @@
 - [x] The meeting-domain simulator implements all planned commands, strict replay, canonical output, JSONL fixtures, non-secret voting strategies, and property-based invariants.
 - [x] The live command API, resumable event stream, meeting-scoped sessions, role-aware PWA controls, and approved AT Protocol publication boundary are implemented.
 - [x] The browser entry point redeems or restores meeting-scoped sessions and connects the role-aware live floor to the authoritative journal.
-- [x] A disposable staging deployment runs on the NUC behind Almaz and Cloudflare, with edge-only origin access, scoped backups, tested restart recovery, and public multi-browser validation.
+- [x] A disposable staging deployment runs on the staging host behind the edge server and Cloudflare, with edge-only origin access, scoped backups, tested restart recovery, and public multi-browser validation.
 - [x] A chapter can set up a meeting, let people join from one link, run it and draft its minutes (Milestone 8).
 - [ ] No cryptographically secure secret-ballot system or reviewed 1,500-client LAN appliance exists yet.
 
@@ -193,15 +193,15 @@ The completed implementation sequence and acceptance boundary are in [the Milest
 - [x] Add disposable local fixtures and multi-browser Playwright coverage for chair, delegate, observer, and mobile flows.
 - [x] Keep all voting explicitly non-secret, simulation-only, non-binding, and outside the secret-ballot implementation gate.
 
-## Milestone 7: NUC Staging Pilot
+## Milestone 7: Staging Host Pilot
 
-**Outcome:** Operators can deploy and validate an exact application revision on the NUC through the Almaz/Cloudflare edge without exposing PostgreSQL or the API directly.
+**Outcome:** Operators can deploy and validate an exact application revision on the staging host through the edge server and Cloudflare without exposing PostgreSQL or the API directly.
 
-The implementation and evidence are in [the Milestone 7 NUC staging plan](plans/2026-07-11-milestone-7-nuc-staging.md). Day-two commands and rollback are in [the NUC staging runbook](runbooks/nuc-staging.md).
+The implementation and evidence are in [the Milestone 7 staging plan](plans/2026-07-11-milestone-7-staging-host.md). Day-two commands and rollback are in [the staging runbook](runbooks/staging-host.md).
 
 - [x] Package pinned, unprivileged production API and web images and validate the deployment profile.
-- [x] Publish only the web proxy on the NUC's edge-only address and allow that port only from Almaz.
-- [x] Terminate public TLS through the existing Cloudflare Tunnel and Almaz Caddy route.
+- [x] Publish only the web proxy on the staging host's edge-only address and allow that port only from the edge server.
+- [x] Terminate public TLS through the existing Cloudflare Tunnel and the edge server's Caddy route.
 - [x] Rehearse mode-`0600` backup/restore, volume-preserving restart recovery, and scoped fixture cleanup.
 - [x] Validate the public authenticated flow in Chromium, Firefox, WebKit, and mobile Safari without credential-bearing browser artifacts.
 - [ ] Add an authenticated Uptime Kuma monitor for the public readiness endpoint; this requires an operator session and must not be implemented through direct live-database edits.
