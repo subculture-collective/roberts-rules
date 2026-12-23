@@ -44,7 +44,8 @@ services:
       timeout: 3s
       retries: 10
       start_period: 10s
-    networks: [private]
+    # edge gives the API a route out for the Foundation sign-in exchange; it publishes no port.
+    networks: [private, edge]
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]

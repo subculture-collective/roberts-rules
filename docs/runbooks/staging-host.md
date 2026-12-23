@@ -7,7 +7,7 @@ This runbook operates the disposable staging pilot only. It does not authorize r
 - Checkout and private environment: `/srv/server/projects/roberts-rules-staging` on the staging host.
 - Compose project: `roberts-rules-staging`.
 - Published origin: `192.0.2.56:3042`, admitted only from the edge server by `nuc-docker-user-policy.service`.
-- Public route: `https://meetings-staging.subcult.tv` through Cloudflare Tunnel and the edge-server Caddy configuration.
+- Public route: `https://meetings-staging.dsaslate.com` through Cloudflare Tunnel and the edge-server Caddy configuration.
 - PostgreSQL data: named Compose volume; neither routine shutdown nor rollback may use `down --volumes`.
 
 ## Deploy an exact revision
@@ -18,7 +18,7 @@ From a clean, verified local checkout:
 CI=true make verify
 git archive <commit> | ssh staging-host 'cd /srv/server/projects/roberts-rules-staging && tar -xf -'
 ssh staging-host 'cd /srv/server/projects/roberts-rules-staging && sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=<short-commit>/" deploy/staging.env && printf "%s\n" <short-commit> > REVISION && make pilot-build && make pilot-up'
-STAGING_URL=https://meetings-staging.subcult.tv make pilot-smoke
+STAGING_URL=https://meetings-staging.dsaslate.com make pilot-smoke
 STAGING_REMOTE_HOST=staging-host make pilot-test-remote
 ```
 
@@ -56,6 +56,6 @@ Never use `docker compose down --volumes`, truncate shared tables, or restore a 
 
 ## Monitoring and escalation
 
-The readiness monitor should request `https://meetings-staging.subcult.tv/ready` and require HTTP 200 with `{"status":"ready"}`. Add it through the authenticated Uptime Kuma UI; do not edit `kuma.db` directly. Until that operator action is complete, use `make pilot-smoke` before and after every deployment and inspect container health on the production server.
+The readiness monitor should request `https://meetings-staging.dsaslate.com/ready` and require HTTP 200 with `{"status":"ready"}`. Add it through the authenticated Uptime Kuma UI; do not edit `kuma.db` directly. Until that operator action is complete, use `make pilot-smoke` before and after every deployment and inspect container health on the production server.
 
 If `/health` succeeds but `/ready` fails, stop command traffic and investigate PostgreSQL writability or primary authority. If both fail, inspect staging-host containers, the edge-only firewall, the edge server's Caddy, and Cloudflare Tunnel in that order.

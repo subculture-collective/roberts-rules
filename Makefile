@@ -4,7 +4,7 @@ DEV_POSTGRES_PORT ?= 55433
 DEV_DATABASE_URL ?= postgres://roberts_rules:change-me@localhost:$(DEV_POSTGRES_PORT)/roberts_rules?sslmode=disable
 STAGING_COMPOSE ?= deploy/compose.staging.yml
 STAGING_ENV ?= deploy/staging.env
-STAGING_PROJECT ?= roberts-rules-staging
+STAGING_PROJECT ?= dsaslate-meetings-staging
 FIXTURE_CONFIRMATION ?= staging-only
 BACKUP_DIR ?= $(CURDIR)/backups
 STAGING := docker compose -p $(STAGING_PROJECT) --env-file $(STAGING_ENV) -f $(STAGING_COMPOSE)
@@ -114,9 +114,9 @@ pilot-test: ## Run the browser matrix against an already running packaged stack
 
 pilot-test-remote: ## Run the browser matrix against staging with fixtures managed over SSH
 	@test -n "$(STAGING_REMOTE_HOST)"
-	PACKAGED_URL="$${STAGING_URL:-https://meetings-staging.subcult.tv}" \
+	PACKAGED_URL="$${STAGING_URL:-https://meetings-staging.dsaslate.com}" \
 		STAGING_REMOTE_HOST="$(STAGING_REMOTE_HOST)" \
-		STAGING_REMOTE_PATH="$${STAGING_REMOTE_PATH:-/srv/server/projects/roberts-rules-staging}" \
+		STAGING_REMOTE_PATH="$${STAGING_REMOTE_PATH:-/srv/server/projects/dsaslate-meetings-staging}" \
 		pnpm test:packaged
 
 pilot-backup: ## Create a private mode-0600 staging journal backup

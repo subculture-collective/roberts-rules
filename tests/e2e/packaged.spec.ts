@@ -11,7 +11,7 @@ interface Fixture {
 const execute=promisify(execFile);
 const contexts:BrowserContext[]=[];
 const remoteHost=process.env.STAGING_REMOTE_HOST;
-const remotePath=process.env.STAGING_REMOTE_PATH??'/srv/server/projects/roberts-rules-staging';
+const remotePath=process.env.STAGING_REMOTE_PATH??'/srv/server/projects/dsaslate-meetings-staging';
 const environment={...process.env,STAGING_ENV:process.env.STAGING_ENV??'deploy/staging.env',FIXTURE_CONFIRMATION:process.env.FIXTURE_CONFIRMATION??'packaged-test-only'};
 let fixture:Fixture|undefined;
 
