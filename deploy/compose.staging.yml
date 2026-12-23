@@ -79,9 +79,14 @@ services:
     cpus: 0.5
     logging: *logging
 
+# Small fixed ranges: Docker's default takes one of about 30 large ranges per network and
+# a shared host runs out of them.
 networks:
-  private: { internal: true }
-  edge: {}
+  private:
+    internal: true
+    ipam: { config: [{ subnet: "${PRIVATE_SUBNET:-10.252.90.0/28}" }] }
+  edge:
+    ipam: { config: [{ subnet: "${EDGE_SUBNET:-10.252.91.0/28}" }] }
 
 volumes:
   postgres-data: {}
