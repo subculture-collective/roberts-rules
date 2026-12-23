@@ -1,4 +1,4 @@
-import type { MeetingEvent, MeetingEventType, MeetingState, RulesProfile } from './types.js'
+import type { CorrectionPatch, MeetingEvent, MeetingEventType, MeetingState, RulesProfile } from './types.js'
 
 // What people do for themselves, and the chair's handling of speakers and of later agenda items. None of it changes the business before the meeting.
 const individualEvents: ReadonlySet<MeetingEventType> = new Set<MeetingEventType>([
@@ -25,6 +25,7 @@ export function createInitialState(profile: RulesProfile): MeetingState {
     votes: {},
     outcomes: [],
     corrections: [],
+    sources: {},
     processedCommands: {},
   }
 }
@@ -35,15 +36,35 @@ export function reduce(state: MeetingState, event: MeetingEvent): MeetingState {
     throw new Error(`Invalid aggregate version: expected ${expectedVersion}, received ${event.aggregateVersion}`)
   }
   const next = applyEvent(state, event)
+  const set = targetsSetBy(event)
   const priorEvents = state.processedCommands[event.causationId]?.events ?? []
   return {
     ...next,
     version: event.aggregateVersion,
     floorVersion: individualEvents.has(event.type) ? state.floorVersion : event.aggregateVersion,
+    ...(set.length === 0 ? {} : { sources: { ...state.sources, ...Object.fromEntries(set.map((target) => [target, event.id])) } }),
     processedCommands: {
       ...state.processedCommands,
       [event.causationId]: { accepted: true, events: [...priorEvents, event] },
     },
+  }
+}
+
+/** Names the value that a correction changes, for `MeetingState.sources`. */
+export function correctionTarget(patch: Pick<Extract<CorrectionPatch, { motionId: string }>, 'type' | 'motionId'> | Pick<Extract<CorrectionPatch, { itemId: string }>, 'type' | 'itemId'>): string {
+  return `${patch.type}:${'itemId' in patch ? patch.itemId : patch.motionId}`
+}
+
+function targetsSetBy(event: MeetingEvent): readonly string[] {
+  switch (event.type) {
+    case 'AgendaAdopted':
+    case 'AgendaChanged': return event.payload.items.map(({ id }) => correctionTarget({ type: 'agendaTitle', itemId: id }))
+    case 'MotionIntroduced':
+    case 'MotionAmended': return [correctionTarget({ type: 'motionText', motionId: event.payload.motion.id })]
+    case 'MotionTextAmended': return [correctionTarget({ type: 'motionText', motionId: event.payload.motionId })]
+    case 'MotionDisposed': return [correctionTarget({ type: 'motionDisposition', motionId: event.payload.motionId })]
+    case 'ChairCorrectionApplied': return [correctionTarget(event.payload.patch)]
+    default: return []
   }
 }
 

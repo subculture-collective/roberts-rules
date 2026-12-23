@@ -289,6 +289,26 @@ describe('FloorPage', () => {
     expect(screen.getByText('New business').closest('li')!.getAttribute('aria-current')).toBe('step');
   });
 
+  it('lets the chair correct the record, and tells everyone why', async () => {
+    motion(); look('chair');
+    await press('Correct the record: Hold a picnic');
+    await fill('Correct the record: Hold a picnic', { 'The motion': 'Hold a picnic in June', 'What was wrong': 'The month was missing' });
+    expect(screen.getByText('Hold a picnic in June')).toBeTruthy();
+    look('ana'); expect(screen.getByText('Corrected by the chair: The month was missing')).toBeTruthy(); expect(button(/^Correct/)).toBeNull();
+    as('chair', { type: 'OpenVote', voteId: 'v', motionId: 'm', method: 'counted' });
+    look('chair'); expect(button(/^Correct the record/)).toBeNull();
+    as('ana', { type: 'CastVote', voteId: 'v', choice: 'yes' });
+    await press('Close voting'); await press('Announce the result'); await press('Finish this motion');
+    await press('Correct the record: Hold a picnic in June');
+    await fill('Correct the record: Hold a picnic in June', { 'How it ended': 'Adopted, 1 to 0', 'What was wrong': 'No numbers' });
+    expect(state.motions.m).toMatchObject({ text: 'Hold a picnic in June', disposition: 'Adopted, 1 to 0', result: 'adopted' });
+    expect(state.corrections).toHaveLength(2);
+    as('chair', { type: 'AdoptAgenda', items: [{ id: 'a', title: 'Reprots' }] });
+    await press('Correct a title'); await fill('Correct a title', { 'Correct title': 'Reports', 'What was wrong': 'Spelling' });
+    expect(state.agenda[0]!.title).toBe('Reports');
+    as('chair', { type: 'AdjournMeeting' }); expect(button('Correct the record: Hold a picnic in June')).toBeTruthy();
+  });
+
   it('changes the items that are still to come, and keeps the ones that stay', async () => {
     open(); look('chair'); await press('Set the agenda'); expect(button('Change the agenda')).toBeNull();
     await fill('Set the agenda', { 'Agenda items': 'Reports\nElections\nPicnic' });

@@ -40,7 +40,7 @@ export function draftMinutes(profile: RulesProfile, events: readonly MeetingEven
   const arrivals = new Map<string, string>()
   const departures = new Map<string, string>()
   const proposed = new Map<string, Motion>()
-  let adopted: readonly string[] = []
+  let adopted: readonly { id: string; title: string }[] = []
   const changedAt: string[] = []
   const order: ({ motionId: string } | { pointId: string })[] = []
 
@@ -51,6 +51,13 @@ export function draftMinutes(profile: RulesProfile, events: readonly MeetingEven
     if (event.type === 'MotionReopened') {
       const { motionId, byMotionId } = event.payload
       earlier.set(motionId, [...earlier.get(motionId) ?? [], { motion: state.motions[motionId]!, votes: votesOn(motionId), reopenedAt: event.occurredAt, how: state.motions[byMotionId]!.reopens!.how }])
+    }
+    // What is corrected was written down wrong from the start, unless an amendment has replaced it since.
+    if (event.type === 'ChairCorrectionApplied') {
+      const { patch } = event.payload
+      if (patch.type === 'agendaTitle') adopted = adopted.map((item) => item.id === patch.itemId ? { ...item, title: patch.correctedTitle } : item)
+      const original = patch.type === 'motionText' ? proposed.get(patch.motionId) : undefined
+      if (patch.type === 'motionText' && original?.text === state.motions[patch.motionId]!.text) proposed.set(patch.motionId, { ...original, text: patch.correctedText })
     }
     state = reduce(state, event)
     const at = event.occurredAt
@@ -71,7 +78,7 @@ export function draftMinutes(profile: RulesProfile, events: readonly MeetingEven
         proposed.set(event.payload.motion.id, event.payload.motion)
         order.push({ motionId: event.payload.motion.id })
         break
-      case 'AgendaAdopted': adopted = event.payload.items.map(({ title }) => title); break
+      case 'AgendaAdopted': adopted = event.payload.items; break
       case 'AgendaChanged': changedAt.push(at); break
       case 'PointOfOrderRaised': order.push({ pointId: event.payload.point.id }); break
       default: break
@@ -96,7 +103,7 @@ export function draftMinutes(profile: RulesProfile, events: readonly MeetingEven
     quorum: { required: state.quorum.required, ...(atOpening === undefined ? {} : { atOpening }), changes: quorumChanges },
     attendance: attendance(state, arrivals, departures),
     agenda: state.agenda.map(({ title }) => title),
-    ...(changedAt.length === 0 ? {} : { agendaChanges: { adopted, at: changedAt } }),
+    ...(changedAt.length === 0 ? {} : { agendaChanges: { adopted: adopted.map(({ title }) => title), at: changedAt } }),
     business: order.flatMap((entry): Minutes['business'] => {
       if ('pointId' in entry) return [{ type: 'pointOfOrder', point: state.pointsOfOrder[entry.pointId]! }]
       return proposed.get(entry.motionId)!.parentId === undefined ? [{ type: 'motion', entry: describe(entry.motionId) }] : []

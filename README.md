@@ -21,7 +21,9 @@ profiles. It does not bundle or reproduce prose from *Robert's Rules of Order*.
   changing the agenda.
 - **Floor procedure:** motions (second, amend, withdraw, table, dispose), debate
   with deadlines, points of order, rulings, appeals and chair corrections. A
-  meeting can take up a tabled motion again or reconsider a decision.
+  meeting can take up a tabled motion again or reconsider a decision. A
+  correction fixes how something was written down; the journal keeps the
+  original and the draft minutes use the corrected text.
   People queue to speak for or against a motion, or in one line while there is
   no motion.
 - **Voting:** counted, roll-call, weighted, plurality and ranked-choice votes.

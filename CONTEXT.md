@@ -14,6 +14,7 @@ The code, the journal and the page name some things differently. Use these meani
 | **The floor** | The business before the meeting now: the motion, its debate and its vote. A command is out of date only when the floor changed (ADR 0011). | The journal's version |
 | **Hidden ballot** | Someone else's ballot in a browser's copy of the meeting: it says that they voted, not how (ADR 0015). The journal holds the real one. | A secret ballot |
 | **Rules profile** | One organization's settings: quorum, thresholds, ways to vote, ties and time limits. A meeting keeps the profile it started with. | *Robert's Rules of Order* |
+| **Correction** | A fix to how something was written down, by the chair or the parliamentarian, with a reason. The journal keeps the original. | A new decision, which needs a motion |
 | **Disposition** | The sentence that says how a motion ended. | The vote's result |
 | **Personal link** | A link that lets one person in once (ADR 0013). | The meeting link, which everyone shares |
 | **Enrollment token** | The credential inside a personal link, or one an operator issues by hand. | A session |

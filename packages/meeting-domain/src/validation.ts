@@ -9,14 +9,14 @@ const fields: Record<MeetingCommand['type'], readonly string[]> = {
   TableMotion:['motionId','reason'], DisposeMotion:['motionId','disposition','result'], OpenDebate:['motionId','closesAt','durationSeconds'], CloseDebate:['motionId','reason'],
   RaisePointOfOrder:['pointId','text'], RuleOnPointOfOrder:['pointId','ruling','reason'], AppealRuling:['pointId','appealId','grounds'],
   RecordAppealOutcome:['pointId','appealId','outcome','reason'], OpenVote:['voteId','motionId','method','weights','optionIds','threshold'], CastVote:['voteId','choice','optionId','ranking'],
-  CloseVote:['voteId'], RecordVoteOutcome:['voteId'], BreakTie:['voteId','result'], ApplyChairCorrection:['correctionId','affectedEventId','reason','patch'],
+  CloseVote:['voteId'], RecordVoteOutcome:['voteId'], BreakTie:['voteId','result'], ApplyChairCorrection:['correctionId','reason','patch'],
 }
 const requiredStrings: Partial<Record<MeetingCommand['type'], readonly string[]>> = {
   InitializeMeeting:['meetingId'], CheckOutParticipant:['participantId'], ActivateAlternate:['alternateId','delegateId'], IntroduceMotion:['motionId','text'],
   SecondMotion:['motionId'], AmendMotion:['motionId','text','parentId'], MoveToReopen:['motionId','targetId'], WithdrawMotion:['motionId'], TableMotion:['motionId','reason'], DisposeMotion:['motionId','disposition'],
   OpenDebate:['motionId'], CloseDebate:['motionId'], RaisePointOfOrder:['pointId','text'], RuleOnPointOfOrder:['pointId','ruling','reason'],
   AppealRuling:['pointId','appealId'], RecordAppealOutcome:['pointId','appealId','outcome','reason'], OpenVote:['voteId','motionId','method'],
-  CastVote:['voteId'], CloseVote:['voteId'], RecognizeSpeaker:['participantId'], RecordVoteOutcome:['voteId'], BreakTie:['voteId','result'], ApplyChairCorrection:['correctionId','affectedEventId','reason'],
+  CastVote:['voteId'], CloseVote:['voteId'], RecognizeSpeaker:['participantId'], RecordVoteOutcome:['voteId'], BreakTie:['voteId','result'], ApplyChairCorrection:['correctionId','reason'],
 }
 
 export function validateMeetingCommand(value: unknown): MeetingCommand {

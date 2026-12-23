@@ -91,6 +91,7 @@ export type CorrectionPatch =
   | { type: 'motionText'; motionId: string; correctedText: string }
   | { type: 'agendaTitle'; itemId: string; correctedTitle: string }
   | { type: 'motionDisposition'; motionId: string; correctedDisposition: string }
+/** `affectedEventId` is the event that had set the value, which the journal keeps as it was. */
 export interface CorrectionRecord { correctionId: string; affectedEventId: string; reason: string; actorId: string; actorRole: 'chair' | 'parliamentarian'; correctedAt: string; patch: CorrectionPatch }
 
 export interface MeetingState {
@@ -113,6 +114,8 @@ export interface MeetingState {
   votes: Readonly<Record<string, VoteState>>
   outcomes: readonly VoteOutcome[]
   corrections: readonly CorrectionRecord[]
+  /** The event that last set each value a correction can change, by `correctionTarget`. */
+  sources: Readonly<Record<string, string>>
   // Accepted decisions are journal-derived. Rejected attempts require durable
   // deduplication at the future command-store boundary because they emit no events.
   processedCommands: Readonly<Record<string, AcceptedDecision>>
@@ -162,7 +165,8 @@ export type MeetingCommand =
   | { type: 'CloseVote'; voteId: string }
   | { type: 'RecordVoteOutcome'; voteId: string }
   | { type: 'BreakTie'; voteId: string; result: MotionResult }
-  | { type: 'ApplyChairCorrection'; correctionId: string; affectedEventId: string; reason: string; patch: CorrectionPatch }
+  /** Fixes how something was written down. It does not change what the meeting decided. */
+  | { type: 'ApplyChairCorrection'; correctionId: string; reason: string; patch: CorrectionPatch }
 
 export interface CommandEnvelope {
   id: string
