@@ -78,6 +78,46 @@ describe('members acting at the same moment', () => {
   })
 })
 
+describe('changing the agenda', () => {
+  const titles = () => state.agenda.map(({ title, status }) => `${title}: ${status}`)
+  const change = (...items: string[]) => chair({ type: 'ChangeAgenda', items: items.map((title) => ({ id: title.toLowerCase(), title })) })
+
+  it('adds, moves and drops the items that have not come up yet', () => {
+    expect(change('A')).toMatchObject({ explanation: 'There is no agenda to change yet' })
+    chair({ type: 'AdoptAgenda', items: ['A', 'B', 'C', 'D'].map((title) => ({ id: title.toLowerCase(), title })) })
+    chair({ type: 'AdvanceAgenda' })
+    expect(member(1, { type: 'ChangeAgenda', items: [] })).toMatchObject({ code: 'ROLE_FORBIDDEN' })
+    expect(change('D', 'New', 'C').accepted).toBe(true)
+    expect(titles()).toEqual(['A: completed', 'B: current', 'D: pending', 'New: pending', 'C: pending'])
+    for (const items of [['D', 'New', 'C'], ['B'], ['A'], ['E', 'E'], [' ']]) expect(change(...items)).toMatchObject({ accepted: false, code: 'INVALID_COMMAND' })
+    expect(change().accepted).toBe(true)
+    expect(titles()).toEqual(['A: completed', 'B: current'])
+  })
+
+  it('goes on with a new item when the agenda was finished', () => {
+    chair({ type: 'AdoptAgenda', items: [{ id: 'a', title: 'A' }] })
+    chair({ type: 'AdvanceAgenda' })
+    expect(change('B', 'C').accepted).toBe(true)
+    expect(titles()).toEqual(['A: completed', 'B: current', 'C: pending'])
+  })
+
+  it('does not interrupt a vote', () => {
+    chair({ type: 'AdoptAgenda', items: [{ id: 'a', title: 'A' }] })
+    chair({ type: 'OpenVote', voteId: 'vote', motionId: 'main', method: 'counted' })
+    const seen = state.version
+    change('B')
+    expect(member(1, { type: 'CastVote', voteId: 'vote', choice: 'yes' }, seen).accepted).toBe(true)
+  })
+
+  it('lets a new item\'s title be corrected', () => {
+    chair({ type: 'AdoptAgenda', items: [{ id: 'a', title: 'A' }] })
+    const changed = change('Pcinic')
+    if (!changed.accepted) throw new Error(changed.explanation)
+    expect(chair({ type: 'ApplyChairCorrection', correctionId: 'fix', affectedEventId: changed.events[0]!.id, reason: 'Typing mistake', patch: { type: 'agendaTitle', itemId: 'pcinic', correctedTitle: 'Picnic' } }).accepted).toBe(true)
+    expect(titles()).toEqual(['A: current', 'Picnic: pending'])
+  })
+})
+
 describe('deciding a motion', () => {
   it('replaces the motion text when an amendment is adopted, and only then', () => {
     const amend = (motionId: string, replacementText: string) => {

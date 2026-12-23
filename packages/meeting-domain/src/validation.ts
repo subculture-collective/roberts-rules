@@ -4,7 +4,7 @@ const roles = new Set<MeetingRole>(['administrator','chair','parliamentarian','s
 const fields: Record<MeetingCommand['type'], readonly string[]> = {
   InitializeMeeting:['meetingId'], OpenMeeting:[], RecessMeeting:[], ResumeMeeting:[], AdjournMeeting:[],
   CheckInParticipant:['participantId','participantRole','alternateFor'], CheckOutParticipant:['participantId'], ActivateAlternate:['alternateId','delegateId'],
-  AdoptAgenda:['items'], AdvanceAgenda:[], JoinRecognitionQueue:['side'], WithdrawRecognitionQueue:['side'], ReorderRecognitionQueue:['side','participantIds'], RecognizeSpeaker:['side','participantId'], FinishSpeaking:[],
+  AdoptAgenda:['items'], AdvanceAgenda:[], ChangeAgenda:['items'], JoinRecognitionQueue:['side'], WithdrawRecognitionQueue:['side'], ReorderRecognitionQueue:['side','participantIds'], RecognizeSpeaker:['side','participantId'], FinishSpeaking:[],
   IntroduceMotion:['motionId','text'], SecondMotion:['motionId'], AmendMotion:['motionId','text','parentId','replacementText'], WithdrawMotion:['motionId','reason'],
   TableMotion:['motionId','reason'], DisposeMotion:['motionId','disposition','result'], OpenDebate:['motionId','closesAt','durationSeconds'], CloseDebate:['motionId','reason'],
   RaisePointOfOrder:['pointId','text'], RuleOnPointOfOrder:['pointId','ruling','reason'], AppealRuling:['pointId','appealId','grounds'],
@@ -33,7 +33,7 @@ export function validateMeetingCommand(value: unknown): MeetingCommand {
     string(command.participantId, 'command.participantId')
     if (typeof command.participantRole !== 'string' || !roles.has(command.participantRole as MeetingRole)) throw new Error('command.participantRole is invalid')
     optionalString(command.alternateFor, 'command.alternateFor')
-  } else if (type === 'AdoptAgenda') {
+  } else if (type === 'AdoptAgenda' || type === 'ChangeAgenda') {
     if (!Array.isArray(command.items)) throw new Error('command.items must be an array')
     for (const item of command.items) { const entry = object(item, 'command item'); exact(entry, ['id','title'], 'command item'); string(entry.id, 'command item.id'); string(entry.title, 'command item.title') }
   } else if (type === 'JoinRecognitionQueue' || type === 'WithdrawRecognitionQueue' || type === 'RecognizeSpeaker') side(command.side)

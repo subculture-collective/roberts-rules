@@ -17,7 +17,8 @@ profiles. It does not bundle or reproduce prose from *Robert's Rules of Order*.
   journal that can be replayed to the same result. Sample transcripts are in
   `packages/meeting-domain/fixtures/`.
 - **Meeting lifecycle:** open, recess, resume and adjourn; check-in and
-  check-out, alternates and quorum; agenda adoption and advance.
+  check-out, alternates and quorum; adopting, following and
+  changing the agenda.
 - **Floor procedure:** motions (second, amend, withdraw, table, dispose), debate
   with deadlines, points of order, rulings, appeals and chair corrections.
   People queue to speak for or against a motion, or in one line while there is

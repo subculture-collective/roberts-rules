@@ -120,6 +120,8 @@ export type MeetingCommand =
   | { type: 'ActivateAlternate'; alternateId: string; delegateId: string }
   | { type: 'AdoptAgenda'; items: readonly { id: string; title: string }[] }
   | { type: 'AdvanceAgenda' }
+  /** Replaces the items that have not come up yet. Without any, the current item is the last. */
+  | { type: 'ChangeAgenda'; items: readonly { id: string; title: string }[] }
   | { type: 'JoinRecognitionQueue'; side: RecognitionSide }
   | { type: 'WithdrawRecognitionQueue'; side: RecognitionSide }
   | { type: 'ReorderRecognitionQueue'; side: RecognitionSide; participantIds: readonly string[] }
@@ -170,7 +172,7 @@ export type MeetingEventType =
   | 'ParticipantCheckedOut'
   | 'AlternateActivated'
   | 'QuorumChanged'
-  | 'AgendaAdopted' | 'AgendaAdvanced'
+  | 'AgendaAdopted' | 'AgendaAdvanced' | 'AgendaChanged'
   | 'RecognitionQueueJoined' | 'RecognitionQueueWithdrawn' | 'RecognitionQueueReordered' | 'SpeakerRecognized' | 'SpeakerFinished'
   | 'MotionIntroduced' | 'MotionSeconded' | 'MotionAmended' | 'MotionWithdrawn' | 'MotionTabled' | 'MotionDisposed' | 'MotionTextAmended'
   | 'DebateOpened' | 'DebateClosed'
@@ -190,6 +192,8 @@ export interface MeetingEventPayloadMap {
   QuorumChanged: { present: number; required: number; met: boolean }
   AgendaAdopted: { items: readonly AgendaItem[] }
   AgendaAdvanced: { completedItemId: string; currentItemId?: string }
+  /** The whole agenda after the change, with the items that are done or current as they were. */
+  AgendaChanged: { items: readonly AgendaItem[] }
   RecognitionQueueJoined: { side: RecognitionSide; participantId: string }
   RecognitionQueueWithdrawn: { side: RecognitionSide; participantId: string }
   RecognitionQueueReordered: { side: RecognitionSide; participantIds: readonly string[] }

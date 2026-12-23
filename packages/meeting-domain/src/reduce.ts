@@ -1,9 +1,9 @@
 import type { MeetingEvent, MeetingEventType, MeetingState, RulesProfile } from './types.js'
 
-// What people do for themselves, and the chair's handling of speakers. None of it changes the business before the meeting.
+// What people do for themselves, and the chair's handling of speakers and of later agenda items. None of it changes the business before the meeting.
 const individualEvents: ReadonlySet<MeetingEventType> = new Set<MeetingEventType>([
   'ParticipantCheckedIn', 'ParticipantCheckedOut', 'AlternateActivated', 'QuorumChanged',
-  'RecognitionQueueJoined', 'RecognitionQueueWithdrawn', 'RecognitionQueueReordered', 'SpeakerRecognized', 'SpeakerFinished', 'VoteCast',
+  'RecognitionQueueJoined', 'RecognitionQueueWithdrawn', 'RecognitionQueueReordered', 'SpeakerRecognized', 'SpeakerFinished', 'VoteCast', 'AgendaChanged',
 ])
 
 export function createInitialState(profile: RulesProfile): MeetingState {
@@ -111,6 +111,7 @@ function applyEvent(state: MeetingState, event: MeetingEvent): MeetingState {
         },
       }
     case 'AgendaAdopted':
+    case 'AgendaChanged':
       return { ...state, agenda: event.payload.items.map((item) => ({ ...item })) }
     case 'AgendaAdvanced':
       return {
