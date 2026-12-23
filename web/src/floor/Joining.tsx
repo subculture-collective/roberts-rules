@@ -108,5 +108,5 @@ function MeetingLink({ link }: { link: string }) {
 function QrCode({ text }: { text: string }) {
   const { data, size } = encode(text, { border: 4 });
   const path = data.flatMap((row, y) => row.flatMap((dark, x) => dark ? [`M${x} ${y}h1v1h-1z`] : [])).join('');
-  return <svg viewBox={`0 0 ${size} ${size}`} role="img" aria-label="QR code of the meeting link" shapeRendering="crispEdges" className="w-full max-w-sm bg-white"><path d={path} fill="#000"/></svg>;
+  return <svg viewBox={`0 0 ${size} ${size}`} role="img" aria-label="QR code of the meeting link" shapeRendering="crispEdges" className="w-full max-w-sm bg-white"><path d={path} className="fill-black"/></svg>;
 }

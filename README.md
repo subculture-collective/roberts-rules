@@ -210,6 +210,19 @@ not touch the dsa-proto stack or the `slate-suite` network.
   optionally `FOUNDATION_BASE_URL` and `IDENTITY_LINK_KEY`, plus two free
   private ranges (`PRIVATE_SUBNET`, `EDGE_SUBNET`)
 
+The web app shows the header the DSA Slate apps share
+([`@dsaslate/ui`](https://github.com/subculture-collective/dsa-proto/tree/main/packages/ui)).
+Its settings are read when the web app is built, not when it runs. Pass them to
+`vite` as environment variables, or to `deploy/web.Dockerfile` as build
+arguments. Leave one empty or unset for the default.
+
+- `VITE_SUITE_ORG_NAME`: the organization name in the header; default `Slate`
+- `VITE_SUITE_THEME`: `dsa` for the DSA colors; default is the neutral theme
+- `VITE_SUITE_APPS`: the app switcher, as a JSON array of `{"id","label","href"}`
+  objects; default is Directory, Forum, Chat and Meetings with relative links.
+  Use the id `meetings` for this app. A value of the wrong shape stops the page
+  from loading.
+
 ## Deploy
 
 `deploy/compose.staging.yml` runs the packaged stack: PostgreSQL, the API

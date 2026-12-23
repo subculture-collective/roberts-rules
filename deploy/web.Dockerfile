@@ -7,6 +7,13 @@ COPY packages/meeting-domain/package.json packages/meeting-domain/package.json
 RUN pnpm install --frozen-lockfile
 COPY web web
 COPY packages/meeting-domain packages/meeting-domain
+# The suite header's settings are read at build time; empty means the default.
+ARG VITE_SUITE_ORG_NAME=""
+ARG VITE_SUITE_THEME=""
+ARG VITE_SUITE_APPS=""
+ENV VITE_SUITE_ORG_NAME=$VITE_SUITE_ORG_NAME \
+    VITE_SUITE_THEME=$VITE_SUITE_THEME \
+    VITE_SUITE_APPS=$VITE_SUITE_APPS
 RUN pnpm --filter @subculture/roberts-rules-meeting-domain build \
  && pnpm --filter @subculture/roberts-rules-web build
 
