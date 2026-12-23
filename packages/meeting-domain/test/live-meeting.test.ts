@@ -112,8 +112,9 @@ describe('changing the agenda', () => {
     chair({ type: 'AdoptAgenda', items: [{ id: 'a', title: 'A' }] })
     const changed = change('Pcinic')
     if (!changed.accepted) throw new Error(changed.explanation)
-    expect(chair({ type: 'ApplyChairCorrection', correctionId: 'fix', affectedEventId: changed.events[0]!.id, reason: 'Typing mistake', patch: { type: 'agendaTitle', itemId: 'pcinic', correctedTitle: 'Picnic' } }).accepted).toBe(true)
+    expect(chair({ type: 'ApplyChairCorrection', correctionId: 'fix', reason: 'Typing mistake', patch: { type: 'agendaTitle', itemId: 'pcinic', correctedTitle: 'Picnic' } }).accepted).toBe(true)
     expect(titles()).toEqual(['A: current', 'Picnic: pending'])
+    expect(state.corrections[0]!.affectedEventId).toBe(changed.events[0]!.id)
   })
 })
 

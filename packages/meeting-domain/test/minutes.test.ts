@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import { createInitialState, decide, draftMinutes, reduce, type MeetingCommand, type MeetingEvent, type MeetingRole, type MeetingState, type RulesProfile } from '../src/index.js'
+import { createInitialState, decide, draftMinutes, reduce, type CorrectionPatch, type MeetingCommand, type MeetingEvent, type MeetingRole, type MeetingState, type RulesProfile } from '../src/index.js'
 
 const profile: RulesProfile = {
   id: 'chapter', version: 1, quorum: { type: 'fixed', minimum: 2 }, debate: { defaultDurationSeconds: 600 }, voteMethods: ['counted', 'rollCall'],
@@ -53,6 +53,22 @@ describe('draftMinutes', () => {
     expect(draftMinutes(profile, events)).not.toHaveProperty('agendaChanges')
     run(['rosa', { type: 'ChangeAgenda', items: [{ id: 'c', title: 'Picnic' }, { id: 'b', title: 'Elections' }] }], ['rosa', { type: 'AdvanceAgenda' }], ['rosa', { type: 'ChangeAgenda', items: [] }])
     expect(draftMinutes(profile, events)).toMatchObject({ agenda: ['Reports', 'Picnic'], agendaChanges: { adopted: ['Reports', 'Elections'], at: [at(5), at(7)] } })
+  })
+
+  it('uses corrected text, and does not call a typing mistake the first proposal', () => {
+    let fixes = 0
+    const fix = (patch: CorrectionPatch) => run(['rosa', { type: 'ApplyChairCorrection', correctionId: `fix-${fixes++}`, reason: 'Spelling', patch }])
+    run(arrive('ana'), arrive('ben'), ['rosa', { type: 'OpenMeeting' }], ['rosa', { type: 'AdoptAgenda', items: [{ id: 'a', title: 'Reprots' }, { id: 'b', title: 'Elections' }] }],
+      ['rosa', { type: 'ChangeAgenda', items: [] }], ['ana', { type: 'IntroduceMotion', motionId: 'main', text: 'Hold a pcinic' }], ['ben', { type: 'SecondMotion', motionId: 'main' }])
+    fix({ type: 'agendaTitle', itemId: 'a', correctedTitle: 'Reports' }); fix({ type: 'motionText', motionId: 'main', correctedText: 'Hold a picnic' })
+    expect(draftMinutes(profile, events)).toMatchObject({ agenda: ['Reports'], agendaChanges: { adopted: ['Reports', 'Elections'] } })
+    expect(draftMinutes(profile, events).business[0]).toMatchObject({ entry: { motion: { text: 'Hold a picnic' } } })
+    expect(draftMinutes(profile, events).business[0]).not.toHaveProperty('entry.originalText')
+
+    run(['ben', { type: 'AmendMotion', motionId: 'amendment', parentId: 'main', text: 'Add "in June"', replacementText: 'Hold a picnic in Jnue' }], ['ana', { type: 'SecondMotion', motionId: 'amendment' }],
+      ['rosa', { type: 'DisposeMotion', motionId: 'amendment', disposition: 'Adopted', result: 'adopted' }], ['rosa', { type: 'DisposeMotion', motionId: 'main', disposition: 'Adopted' }])
+    fix({ type: 'motionText', motionId: 'main', correctedText: 'Hold a picnic in June' }); fix({ type: 'motionDisposition', motionId: 'main', correctedDisposition: 'Adopted by voice vote' })
+    expect(draftMinutes(profile, events).business[0]).toMatchObject({ entry: { motion: { text: 'Hold a picnic in June', disposition: 'Adopted by voice vote' }, originalText: 'Hold a picnic' } })
   })
 
   it('gives each motion as it ended, with its amendments and votes', () => {

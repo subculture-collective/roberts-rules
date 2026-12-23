@@ -1,5 +1,6 @@
 import { Notice } from '../ui';
 import { useFloor, useServerTime } from './context';
+import { MotionCorrections } from './Corrections';
 import { clock, rollCall, thresholdLabel, voteResult } from './labels';
 
 /** What the meeting is deciding now, the same for everyone. */
@@ -19,6 +20,7 @@ export function Question() {
       {question.reopens && <p className="mt-3">{question.reopens.how === 'takeUp' ? 'If adopted, the meeting takes up this motion where it left off.' : 'If adopted, the earlier decision no longer counts, and the meeting debates and votes on this motion again.'}</p>}
       {parent && !question.reopens && <div className="mt-3 text-ink-muted"><p className="font-bold">The motion it would change:</p><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{parent.text}</p></div>}
       <p className="mt-3 text-ink-muted">Moved by {name(question.moverId, 'you')}{question.seconderId ? `, seconded by ${name(question.seconderId, 'you')}` : ''}.</p>
+      <MotionCorrections key={question.id} motion={question}/>
       {question.status === 'pendingSecond' && <p className="mt-3 font-bold">This needs a second before it can be discussed.</p>}
       <DebateClock/>
       <CurrentSpeaker/>

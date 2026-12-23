@@ -226,6 +226,7 @@ The findings and decisions are in [the 2026-12-21 architecture review](reviews/2
 - [x] Change the agenda after it is adopted ([#19](https://github.com/subculture-collective/roberts-rules/issues/19)).
 - [x] Take up a tabled motion again and reconsider a decision (ADR 0016).
 - [x] Let the chair of a small body take part in debate, if its rules say so ([#21](https://github.com/subculture-collective/roberts-rules/issues/21)).
+- [x] Correct a motion's text or outcome, or an agenda title, from the page ([#22](https://github.com/subculture-collective/roberts-rules/issues/22)).
 - [ ] Hold a practice meeting with a chapter.
 
 ## Architecture Decision Records

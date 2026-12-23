@@ -32,20 +32,21 @@ export type FormField<Name extends string> = { name: Name; label: string; hint?:
   | { kind: 'choice'; options: readonly { value: string; label: string }[] }
 );
 
-/** A button that opens a short form. `onSubmit` says whether it worked; if not, the form keeps what was typed. */
-export function FormAction<Name extends string>({ label, submitLabel = label, note, fields, disabled, onSubmit }: {
-  label: string; submitLabel?: string; note?: string; fields: readonly FormField<Name>[]; disabled: boolean; onSubmit: (values: Record<Name, string>) => Promise<boolean>;
+/** A button that opens a short form. `onSubmit` says whether it worked; if not, the form keeps what was typed. `about` tells screen readers apart buttons with the same label. */
+export function FormAction<Name extends string>({ label, about, submitLabel = label, note, fields, disabled, onSubmit }: {
+  label: string; about?: string; submitLabel?: string; note?: string; fields: readonly FormField<Name>[]; disabled: boolean; onSubmit: (values: Record<Name, string>) => Promise<boolean>;
 }) {
   const [form, setForm] = useState<'unused' | 'open' | 'closed'>('unused');
+  const fullLabel = about ? `${label}: ${about}` : label;
   // Closing the form puts keyboard focus back on the button that opened it.
-  if (form !== 'open') return <Button autoFocus={form === 'closed'} disabled={disabled} onClick={() => setForm('open')}>{label}</Button>;
+  if (form !== 'open') return <Button autoFocus={form === 'closed'} aria-label={about && fullLabel} disabled={disabled} onClick={() => setForm('open')}>{label}</Button>;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const values = Object.fromEntries(fields.map(({ name }) => [name, String(data.get(name) ?? '').trim()])) as Record<Name, string>;
     if (await onSubmit(values)) setForm('closed');
   }
-  return <form aria-label={label} onSubmit={(event) => void submit(event)} className="w-full space-y-3 rounded border border-line bg-surface p-3">
+  return <form aria-label={fullLabel} onSubmit={(event) => void submit(event)} className="w-full space-y-3 rounded border border-line bg-surface p-3">
     {note && <p>{note}</p>}
     {fields.map((field, index) => <Field key={field.name} label={field.label} hint={field.hint}>{(id) => {
       const shared = { id, name: field.name, defaultValue: field.value, autoFocus: index === 0, className: controlLook };

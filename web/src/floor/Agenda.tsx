@@ -1,5 +1,6 @@
 import { Button, FormAction, lines, Panel } from '../ui';
 import { useFloor } from './context';
+import { AgendaCorrection } from './Corrections';
 
 export function Agenda() {
   const { state, may, send, disabled } = useFloor();
@@ -18,5 +19,6 @@ export function Agenda() {
     {may({ type: 'ChangeAgenda', items: [{ id: 'new', title: 'new' }] }) && <FormAction label="Change the agenda" disabled={disabled} note="If your rules ask the meeting to agree to this, let it decide first." fields={[
       { kind: 'long', name: 'titles', label: 'Items still to come', hint: 'One on each line, in order. Leave out what the meeting will not take up.', value: later.map(({ title }) => title).join('\n'), optional: true },
     ]} onSubmit={({ titles }) => send({ type: 'ChangeAgenda', items: lines(titles).map((title) => ({ id: idOf(title), title })) })}/>}
+    <AgendaCorrection/>
   </Panel>;
 }
