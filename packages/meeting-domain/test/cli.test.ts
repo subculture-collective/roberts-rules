@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 
@@ -32,11 +32,11 @@ const invalidFixtures = [
   ['invalid-profile-threshold.jsonl', 1, /profile.motionThreshold.numerator must be an integer of at least 1/],
 ] as const
 
-describe('JSONL replay CLI', () => {
+// Each test starts processes, which takes seconds on a busy computer, so they overlap and have a long limit.
+describe.concurrent('JSONL replay CLI', { timeout: 60_000 }, () => {
   for (const [fixture, namedEvent] of fixtures) {
-    it(`replays ${fixture} canonically and deterministically`, () => {
-      const first = runFixture(`packages/meeting-domain/fixtures/${fixture}`)
-      const second = runFixture(`packages/meeting-domain/fixtures/${fixture}`)
+    it(`replays ${fixture} canonically and deterministically`, async () => {
+      const [first, second] = await Promise.all([1, 2].map(() => runFixture(`packages/meeting-domain/fixtures/${fixture}`))) as [Run, Run]
 
       expect(first.status).toBe(0)
       expect(first.stderr).toBe('')
@@ -49,8 +49,8 @@ describe('JSONL replay CLI', () => {
     })
   }
 
-  it.each(invalidFixtures)('rejects %s without partial stdout', (fixture, line, message) => {
-    const result = runFixture(`packages/meeting-domain/test/fixtures/${fixture}`)
+  it.each(invalidFixtures)('rejects %s without partial stdout', async (fixture, line, message) => {
+    const result = await runFixture(`packages/meeting-domain/test/fixtures/${fixture}`)
 
     expect(result.status).not.toBe(0)
     expect(result.stdout).toBe('')
@@ -58,13 +58,22 @@ describe('JSONL replay CLI', () => {
     expect(result.stderr).toContain(`:${line}:`)
     expect(result.stderr).toMatch(message)
   })
+
+  it('runs as the package script, from the root of the repository', async () => {
+    const fixture = 'packages/meeting-domain/fixtures/completed-meeting.jsonl'
+    const [script, direct] = await Promise.all([
+      run('pnpm', ['--silent', '--filter', '@subculture/roberts-rules-meeting-domain', 'replay', fixture]), runFixture(fixture),
+    ])
+    expect(script).toEqual({ ...direct, status: 0, stderr: '' })
+  })
 })
 
-function runFixture(fixture: string) {
-  return spawnSync('pnpm', [
-    '--silent', '--filter', '@subculture/roberts-rules-meeting-domain', 'replay', fixture,
-  ], { cwd: repositoryRoot, encoding: 'utf8' })
-}
+interface Run { status: number | string; stdout: string; stderr: string }
+const run = (command: string, args: readonly string[]) => new Promise<Run>((done) => {
+  execFile(command, args, { cwd: repositoryRoot, env: { ...process.env, INIT_CWD: repositoryRoot }, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => done({ status: error?.code ?? (error ? 'failed' : 0), stdout, stderr }))
+})
+/** What the package's `replay` script runs, without waiting for pnpm each time. */
+const runFixture = (fixture: string) => run(resolve(packageDirectory, 'node_modules/.bin/tsx'), [resolve(packageDirectory, 'src/cli.ts'), fixture])
 
 function expectFixtureBehavior(fixture: typeof fixtures[number][0], result: ReplayResult): void {
   const rejected = result.decisions.filter((decision) => !decision.accepted)

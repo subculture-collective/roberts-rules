@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import type { Minutes, Motion, VoteState } from '@subculture/roberts-rules-meeting-domain';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MeetingActionError, type MeetingMinutes } from './meeting-actions';
@@ -29,7 +29,7 @@ describe('MinutesPage', () => {
       quorum: { required: 2, atOpening: 1, changes: [{ at: at(19, 5), present: 2, met: true }] },
       attendance: [{ participantId: 'ana', role: 'delegate', arrivedAt: at(18, 50) }, { participantId: 'ben', role: 'delegate', arrivedAt: at(19, 5), leftAt: at(20, 0) }, { participantId: 'cam', role: 'alternate', alternateFor: 'ana', arrivedAt: at(18, 55) }],
     });
-    expect(document.title).toBe('Draft minutes, December general meeting');
+    await waitFor(() => expect(document.title).toBe('Draft minutes, December general meeting'));
     expect(lines).toEqual([
       'December general meeting', 'Example Chapter, Draft minutes, Tuesday, December 22, 2026', 'Chair: Rosa', 'Secretary: Eugene',
       'The chair called the meeting to order at 7:00 PM. 1 voting member was present, and quorum was 2, so there was no quorum.',
