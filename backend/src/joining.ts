@@ -119,7 +119,7 @@ export class MeetingJoining {
   async remove(officer: MeetingPrincipal, meetingId: string, participantId: string): Promise<Decision> {
     return this.asOfficer(officer, meetingId, async (client) => {
       if (participantId === officer.actorId) throw new JoiningError('SEAT_UNKNOWN');
-      const { state } = await this.meetings.snapshot(meetingId, client);
+      const { state } = await this.meetings.read(meetingId, client);
       const present = Object.hasOwn(state.attendance, participantId) && state.attendance[participantId]!.checkedIn;
       const decision: Decision = present ? await this.submit(client, officer, meetingId, { type: 'CheckOutParticipant', participantId }) : { accepted: true, events: [] };
       if (!decision.accepted) return decision;
@@ -151,7 +151,7 @@ export class MeetingJoining {
   /** The person keeps the role they had. Every device that used the seat before is signed out, and its unused tokens stop working. */
   private async returnToSeat(client: PoolClient, officer: MeetingPrincipal, meetingId: string, participantId: string) {
     const sessions = new PostgresSessionStore(client);
-    const { state } = await this.meetings.snapshot(meetingId, client);
+    const { state } = await this.meetings.read(meetingId, client);
     const record = Object.hasOwn(state.attendance, participantId) ? state.attendance[participantId] : undefined;
     const now = this.time();
     const role = (await sessions.findAccess(meetingId, [participantId], now)).get(participantId)?.role ?? record?.role;
@@ -165,7 +165,7 @@ export class MeetingJoining {
 
   /** Everyone in the meeting who has a name, by that name. */
   private async namedSeats(meetingId: string): Promise<Map<string, NamedSeat>> {
-    const { state, info: { names } } = await this.meetings.snapshot(meetingId);
+    const { state, info: { names } } = await this.meetings.read(meetingId);
     const access = await new PostgresSessionStore(this.pool).findAccess(meetingId, Object.keys(names), this.time());
     return new Map(Object.entries(names).flatMap(([participantId, name]): [string, NamedSeat][] => {
       const record = Object.hasOwn(state.attendance, participantId) ? state.attendance[participantId] : undefined;
@@ -181,7 +181,7 @@ export class MeetingJoining {
   }
 
   private async door(client: Pool | PoolClient, meetingId: string): Promise<{ doors: Doors; info: MeetingInfo }> {
-    const { state, info } = await this.meetings.snapshot(meetingId, client);
+    const { state, info } = await this.meetings.read(meetingId, client);
     return { doors: state.phase === 'adjourned' ? 'over' : await this.isOpen(client, meetingId) ? 'open' : 'closed', info };
   }
 

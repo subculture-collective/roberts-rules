@@ -5,9 +5,10 @@ import { logFailure } from './log.js';
 import type { NamedEvent } from './meeting-store.js';
 import type { PrincipalProvider } from './principal.js';
 
-export interface MeetingEventLoader { loadAfter(meetingId: string, version: number): Promise<NamedEvent[]> }
+/** `viewerId` is who the events are for, because they leave out what that person may not see (ADR 0015). */
+export interface MeetingEventLoader { loadAfter(meetingId: string, version: number, viewerId: string): Promise<NamedEvent[]> }
 export interface MeetingWakeupSource { subscribe(callback: (meetingId: string | null) => void): () => void }
-interface ClientState { socket: WebSocket; request: IncomingMessage; meetingId: string; cursor: number; alive: boolean; flushing: boolean; dirty: boolean }
+interface ClientState { socket: WebSocket; request: IncomingMessage; meetingId: string; viewerId: string; cursor: number; alive: boolean; flushing: boolean; dirty: boolean }
 
 /** The session behind this stream expired or was revoked. The browser must sign in again rather than reconnect. */
 export const SESSION_ENDED = 4401;
@@ -36,9 +37,10 @@ export class MeetingEventStream {
     const after = Number(new URLSearchParams(query).get('after') ?? '0');
     if (!meetingId || !Number.isSafeInteger(after) || after < 0) return this.reject(socket, 400, 'INVALID_EVENT_CURSOR');
     // A session row references its meeting, so an authenticated principal also proves the meeting exists.
-    if (!(await this.principals.authenticate(request, meetingId))) return this.reject(socket, 401, 'AUTHENTICATION_REQUIRED');
+    const principal = await this.principals.authenticate(request, meetingId);
+    if (!principal) return this.reject(socket, 401, 'AUTHENTICATION_REQUIRED');
     this.server.handleUpgrade(request, socket, head, (ws) => {
-      const state: ClientState = { socket: ws, request, meetingId, cursor: after, alive: true, flushing: false, dirty: false };
+      const state: ClientState = { socket: ws, request, meetingId, viewerId: principal.actorId, cursor: after, alive: true, flushing: false, dirty: false };
       this.clients.add(state);
       ws.on('error', () => ws.terminate());
       ws.on('pong', () => { state.alive = true; });
@@ -57,7 +59,7 @@ export class MeetingEventStream {
     try {
       while (client.dirty && client.socket.readyState === WebSocket.OPEN) {
         client.dirty = false;
-        for (const { event, name } of await this.loader.loadAfter(client.meetingId, client.cursor)) {
+        for (const { event, name } of await this.loader.loadAfter(client.meetingId, client.cursor, client.viewerId)) {
           if (client.socket.bufferedAmount > 262_144) { client.socket.close(1013, 'backpressure'); return; }
           client.socket.send(JSON.stringify({ type: 'event', meetingId: client.meetingId, version: event.aggregateVersion, event, ...(name === null ? {} : { name }) }));
           client.cursor = event.aggregateVersion;

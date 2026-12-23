@@ -12,6 +12,7 @@ The code, the journal and the page name some things differently. Use these meani
 | **Journal** | The meeting's ordered events. It holds participant IDs and never names. Everything the page shows about procedure is replayed from it (ADR 0002). | A log |
 | **Command** | What someone asks the meeting to do. The rules accept it, which adds events, or refuse it with a reason. | An event |
 | **The floor** | The business before the meeting now: the motion, its debate and its vote. A command is out of date only when the floor changed (ADR 0011). | The journal's version |
+| **Hidden ballot** | Someone else's ballot in a browser's copy of the meeting: it says that they voted, not how (ADR 0015). The journal holds the real one. | A secret ballot |
 | **Rules profile** | One organization's settings: quorum, thresholds, ways to vote, ties and time limits. A meeting keeps the profile it started with. | *Robert's Rules of Order* |
 | **Disposition** | The sentence that says how a motion ended. | The vote's result |
 | **Personal link** | A link that lets one person in once (ADR 0013). | The meeting link, which everyone shares |

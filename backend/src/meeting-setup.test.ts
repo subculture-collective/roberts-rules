@@ -35,7 +35,7 @@ describe.skipIf(!databaseUrl)('setUpMeeting', () => {
   it('makes a meeting its chair and secretary can enter once each', async () => {
     const meeting = await setUpMeeting(pool, origin, { ...people, rules: defaultRules(2) }, undefined, new Date('2026-12-22T19:00:00.000Z'));
     expect(meeting).toMatchObject({ meetingUrl: `${origin}/meetings/${meeting.meetingId}`, linksExpireAt: '2026-12-23T19:00:00.000Z' });
-    expect((await new MeetingService(pool).snapshot(meeting.meetingId))).toMatchObject({
+    expect((await new MeetingService(pool).read(meeting.meetingId))).toMatchObject({
       state: { phase: 'initialized' }, profile: { quorum: { minimum: 2 } },
       info: { title: 'December general meeting', organizationName: null, names: { 'chair-1': 'Rosa', 'secretary-1': 'Eugene' } },
     });
@@ -65,7 +65,7 @@ describe.skipIf(!databaseUrl)('setUpMeeting', () => {
     const env = { DATABASE_URL: databaseUrl, APP_ORIGIN: `${origin}/` };
     const { meetingId, meetingUrl } = await main(['--', '--title', 'T', '--chair', 'Rosa', '--secretary', 'Eugene', '--rules', '-', '--link-hours', '168'], env, Readable.from([await example()]));
     expect(meetingUrl).toBe(`${origin}/meetings/${meetingId}`);
-    expect((await new MeetingService(pool).snapshot(meetingId)).profile).toEqual(defaultRules(15));
+    expect((await new MeetingService(pool).read(meetingId)).profile).toEqual(defaultRules(15));
     await expect(main(['--title', 'T', '--chair', 'Rosa', '--secretary', 'Eugene', '--quorum', '5', '--link-hours', '169'], env)).rejects.toThrow();
   });
 });

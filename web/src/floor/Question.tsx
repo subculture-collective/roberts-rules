@@ -1,6 +1,6 @@
 import { Notice } from '../ui';
 import { useFloor, useServerTime } from './context';
-import { clock, thresholdLabel, voteResult } from './labels';
+import { clock, rollCall, thresholdLabel, voteResult } from './labels';
 
 /** What the meeting is deciding now, the same for everyone. */
 export function Question() {
@@ -25,6 +25,7 @@ export function Question() {
         {vote.status === 'open' && <Notice tone="ok">Voting is open. {Object.keys(vote.ballots).length} of {voters} have voted.</Notice>}
         {vote.status === 'closed' && <Notice>Voting is closed. The result has not been announced yet.</Notice>}
         {vote.status === 'recorded' && <Notice tone={vote.result === 'rejected' ? 'danger' : 'ok'}>{voteResult(vote)}</Notice>}
+        {rollCall(vote, name) && <p className="[overflow-wrap:anywhere]">{rollCall(vote, name)}</p>}
         {vote.method !== 'plurality' && vote.method !== 'rankedChoice' && <p className="text-ink-muted">To pass, it needs {thresholdLabel(vote.rule.threshold)} of the yes and no votes.</p>}
       </div>}
     </>}

@@ -13,6 +13,7 @@ import type {
   MeetingState,
   RulesProfile,
   RankedBallotRecord,
+  VoteState,
 } from './types.js'
 import { tallyBinaryVote, tallyPluralityVote, tallyRankedChoiceVote, tallyWeightedVote } from './vote-strategies.js'
 
@@ -21,7 +22,9 @@ import { tallyBinaryVote, tallyPluralityVote, tallyRankedChoiceVote, tallyWeight
  * use this instead of repeating the rules. Times are not compared, because the server sets them.
  */
 export function permits(profile: RulesProfile, state: MeetingState, actor: Pick<CommandEnvelope, 'actorId' | 'role'>, command: MeetingCommand): Decision {
-  return decide(profile, state, {
+  // A browser cannot count ballots that are hidden from it, but it can ask who may have the server count them.
+  const votes = command.type === 'RecordVoteOutcome' ? withoutHiddenBallots(state.votes) : state.votes
+  return decide(profile, { ...state, votes }, {
     ...actor, id: 'permits', expectedVersion: state.version, occurredAt: '9000-01-01T00:00:00.000Z', command,
   })
 }
@@ -427,6 +430,7 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
       const vote = own(state.votes, envelope.command.voteId.trim())
       if (!vote || vote.status !== 'closed' || vote.motionId !== activeMotion(state)?.id) return reject('INVALID_COMMAND', 'Named vote is not closed for the current question')
       if (parseIso(envelope.occurredAt)! < parseIso(vote.closedAt!)!) return reject('INVALID_COMMAND', 'Outcome cannot precede vote closing')
+      if (Object.values(vote.ballots).some(isHidden)) return reject('INVALID_COMMAND', 'A copy of the meeting with hidden ballots cannot count them')
       const tally = vote.method === 'plurality'
         ? tallyPluralityVote(vote.ballots as Readonly<Record<string, CandidateBallotRecord>>, vote.optionIds!)
         : vote.method === 'rankedChoice'
@@ -481,6 +485,14 @@ function isStale(state: MeetingState, envelope: CommandEnvelope): boolean {
 /** Reads an entry by an ID that came from outside, ignoring names every object inherits. */
 function own<T>(record: Readonly<Record<string, T>>, id: string): T | undefined {
   return Object.hasOwn(record, id) ? record[id] : undefined
+}
+
+function isHidden(ballot: VoteState['ballots'][string]): boolean {
+  return 'hidden' in ballot
+}
+
+function withoutHiddenBallots(votes: MeetingState['votes']): MeetingState['votes'] {
+  return Object.fromEntries(Object.entries(votes).map(([id, vote]) => [id, { ...vote, ballots: Object.fromEntries(Object.entries(vote.ballots).filter(([, ballot]) => !isHidden(ballot))) }]))
 }
 
 /** The yes-or-no vote taken on a motion. Choosing between candidates does not adopt or reject anything. */

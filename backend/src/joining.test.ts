@@ -48,7 +48,7 @@ describe.skipIf(!databaseUrl)('joining a meeting', () => {
     async session() { return (await this.call('GET', '/session')).body; }
     async waiting() { return (await this.call('GET', '/join-requests')).body as { open: boolean; waiting: { id: string; name: string }[] }; }
     async answer(name: string, answer: object) { const request = (await this.waiting()).waiting.find((entry) => entry.name === name); return this.call('POST', `/join-requests/${request!.id}`, answer); }
-    async command(command: MeetingCommand) { const { state } = await service.snapshot(meetingId); return (await this.call('POST', '/commands', { commandId: crypto.randomUUID(), expectedVersion: state.version, command })).body as unknown as Decision; }
+    async command(command: MeetingCommand) { const { state } = await service.read(meetingId); return (await this.call('POST', '/commands', { commandId: crypto.randomUUID(), expectedVersion: state.version, command })).body as unknown as Decision; }
   }
   const asked = async (name: string) => { const browser = new Browser(); expect((await browser.ask(name)).status).toBe(201); return browser; };
   const admitted = async (name: string, admission: object = { seat: 'delegate' }) => { const browser = await asked(name); expect((await secretary.answer(name, { admit: { name, ...admission } })).body).toMatchObject({ accepted: true }); return browser; };
@@ -63,7 +63,7 @@ describe.skipIf(!databaseUrl)('joining a meeting', () => {
       return await Promise.all(results);
     } finally { other.release(); }
   }
-  const idOf = async (name: string) => Object.entries((await service.snapshot(meetingId)).info.names).find(([, value]) => value === name)![0];
+  const idOf = async (name: string) => Object.entries((await service.read(meetingId)).info.names).find(([, value]) => value === name)![0];
 
   beforeAll(async () => { await migrate(pool); await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve)); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`; });
   afterAll(async () => { await new Promise<void>((resolve) => server.close(() => resolve())); await pool.end(); });
@@ -89,8 +89,8 @@ describe.skipIf(!databaseUrl)('joining a meeting', () => {
     expect(await ana.look()).toMatchObject({ admitted: true });
     const id = await idOf('Ana Ruiz');
     expect(await ana.session()).toEqual({ meetingId, actorId: id, role: 'delegate' });
-    expect((await service.snapshot(meetingId)).state.attendance[id]).toMatchObject({ checkedIn: true, active: true });
-    expect((await service.loadAfter(meetingId, 1))).toMatchObject([{ name: 'Ana Ruiz', event: { type: 'ParticipantCheckedIn' } }]);
+    expect((await service.read(meetingId)).state.attendance[id]).toMatchObject({ checkedIn: true, active: true });
+    expect((await service.loadAfter(meetingId, 1, 'someone'))).toMatchObject([{ name: 'Ana Ruiz', event: { type: 'ParticipantCheckedIn' } }]);
     expect((await secretary.waiting()).waiting).toEqual([]);
     // The journal does not hold the name.
     expect(JSON.stringify((await pool.query('SELECT event FROM meeting_events WHERE meeting_id=$1', [meetingId])).rows)).not.toContain('Ana');
@@ -99,7 +99,7 @@ describe.skipIf(!databaseUrl)('joining a meeting', () => {
   it('gives an office and a voting seat to the same person', async () => {
     const ben = await admitted('Ben', { seat: 'delegate', office: 'teller' });
     expect(await ben.session()).toMatchObject({ role: 'teller' });
-    expect((await service.snapshot(meetingId)).state.attendance[await idOf('Ben')]).toMatchObject({ role: 'delegate', active: true });
+    expect((await service.read(meetingId)).state.attendance[await idOf('Ben')]).toMatchObject({ role: 'delegate', active: true });
   });
 
   it('keeps the door shut until an officer opens it, and after the meeting ends', async () => {
@@ -130,9 +130,9 @@ describe.skipIf(!databaseUrl)('joining a meeting', () => {
     const answers = await Promise.all([chair.call('POST', `/join-requests/${id}`, admit), secretary.call('POST', `/join-requests/${id}`, admit)]);
     expect(answers.map(({ status }) => status).sort()).toEqual([200, 409]);
     await asked('ana');
-    const { version } = (await service.snapshot(meetingId)).state;
+    const { version } = (await service.read(meetingId)).state;
     expect(await secretary.answer('ana', { admit: { name: 'ana', seat: 'delegate' } })).toMatchObject({ status: 409, body: { error: 'NAME_TAKEN' } });
-    expect((await service.snapshot(meetingId)).state.version).toBe(version);
+    expect((await service.read(meetingId)).state.version).toBe(version);
     expect((await secretary.answer('ana', { admit: { name: 'Ana B', seat: 'delegate' } })).body).toMatchObject({ accepted: true });
   });
 
@@ -144,7 +144,7 @@ describe.skipIf(!databaseUrl)('joining a meeting', () => {
     expect((await secretary.answer('Ben', { admit: { participantId: id } })).body).toMatchObject({ accepted: true });
     expect(await fresh.session()).toEqual({ meetingId, actorId: id, role: 'teller' });
     expect((await old.call('GET', '/session')).status).toBe(401);
-    expect((await service.snapshot(meetingId)).state.attendance[id]).toMatchObject({ checkedIn: true, active: true });
+    expect((await service.read(meetingId)).state.attendance[id]).toMatchObject({ checkedIn: true, active: true });
 
     // The chair has no attendance record, and still gets the chair back.
     const chairAgain = await asked('Rosa');
@@ -159,7 +159,7 @@ describe.skipIf(!databaseUrl)('joining a meeting', () => {
     const ana = await admitted('Ana'); const id = await idOf('Ana');
     expect((await secretary.call('DELETE', `/people/${id}`)).body).toMatchObject({ accepted: true });
     expect((await ana.call('GET', '/session')).status).toBe(401);
-    expect((await service.snapshot(meetingId)).state.attendance[id]).toMatchObject({ checkedIn: false });
+    expect((await service.read(meetingId)).state.attendance[id]).toMatchObject({ checkedIn: false });
     // A second click, or a person who had already left, changes nothing.
     expect((await secretary.call('DELETE', `/people/${id}`)).body).toEqual({ accepted: true, events: [] });
     expect((await secretary.call('DELETE', '/people/secretary-1')).body).toEqual({ error: 'SEAT_UNKNOWN' });
@@ -187,7 +187,7 @@ describe.skipIf(!databaseUrl)('joining a meeting', () => {
     const ana = await asked('Ana'); const { id } = (await secretary.waiting()).waiting[0]!;
     const [admission, rename] = await whileBusy(() => secretary.call('POST', `/join-requests/${id}`, { admit: { name: 'Ana', seat: 'delegate' } }), () => ana.ask('Ana Ruiz'));
     expect(admission!.body).toMatchObject({ accepted: true }); expect(rename!.body).toEqual({ error: 'ALREADY_ADMITTED' });
-    expect((await secretary.waiting()).waiting).toEqual([]); expect((await service.snapshot(meetingId)).state.quorum.present).toBe(1);
+    expect((await secretary.waiting()).waiting).toEqual([]); expect((await service.read(meetingId)).state.quorum.present).toBe(1);
   });
 
   it('removes someone who is just entering with a token, without a deadlock', async () => {
@@ -256,7 +256,7 @@ describe.skipIf(!databaseUrl)('joining a meeting', () => {
 
   it('counts a person in the room without a device toward quorum', async () => {
     expect((await secretary.call('POST', '/people', { name: 'Dee', seat: 'delegate' })).body).toMatchObject({ accepted: true });
-    expect((await service.snapshot(meetingId))).toMatchObject({ state: { quorum: { present: 1 } }, info: { names: { [await idOf('Dee')]: 'Dee' } } });
+    expect((await service.read(meetingId))).toMatchObject({ state: { quorum: { present: 1 } }, info: { names: { [await idOf('Dee')]: 'Dee' } } });
   });
 
   it('stops taking requests when too many wait, and forgets requests nobody can use any more', async () => {
