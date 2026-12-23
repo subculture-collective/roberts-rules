@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted
+Accepted as a design. Not implemented.
+
+The first implementation (`packages/meeting-publication`, `packages/atproto-publication` and `lexicons/`) was removed in December 2026 (#25). Nothing in the running app called it, and it named outcomes `passed` and `failed` where the rules say `adopted` and `rejected`. The last commit that has it is `2ee8a3d`. Start from this record if publication is built again.
 
 ## Context
 

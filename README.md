@@ -56,10 +56,8 @@ profiles. It does not bundle or reproduce prose from *Robert's Rules of Order*.
   and the organization must not be archived or superseded. Its name is stored
   then, so reading a meeting never calls the Foundation. The name is for display
   and gives nobody a role.
-- **Public records (experimental).** AT Protocol lexicons for organization
-  identity, rule profiles, meeting manifests and approved aggregate outcomes.
-  Rosters, attendance, credentials, deliberation, participation and ballots
-  stay private.
+- **Everything stays private.** The app publishes nothing. ADR 0003 describes
+  how an approved result could become a public record later.
 - **Backup and restore** scripts for the private journal.
 
 ## Quick start
@@ -232,12 +230,9 @@ data.
 ## Project layout
 
 - `packages/meeting-domain`: the meeting simulator (commands, events, replay)
-- `packages/meeting-publication`, `packages/atproto-publication`: public record
-  schemas and the publication boundary
 - `backend/`: private API, event stream, sessions, operator commands and
   database migrations
 - `web/`: React live-floor app (Vite)
-- `lexicons/`: AT Protocol lexicons
 - `tests/`: Playwright browser tests and backup script tests
 - `deploy/`, `scripts/`: packaging, Compose and backup scripts
 - `docs/`: design records, plans, reviews and security notes
