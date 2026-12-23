@@ -5,7 +5,7 @@ import { createInitialState, decide, permits, reduce, viewEvent, viewState, type
 const profile: RulesProfile = {
   id: 'chapter', version: 1, quorum: { type: 'fixed', minimum: 1 }, debate: { defaultDurationSeconds: 600 },
   voteMethods: ['counted', 'rollCall', 'weighted', 'plurality', 'rankedChoice'],
-  motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' }, tiePolicy: 'motionFails', overrides: { quorumIndependentActions: [] },
+  motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' }, tiePolicy: 'motionFails',
 }
 const optionIds = ['Park', 'Beach', 'Lake']
 const opening: Record<VoteMethod, object> = { counted: {}, rollCall: {}, weighted: { weights: { ana: 1, ben: 2, cam: 1 } }, plurality: { optionIds }, rankedChoice: { optionIds } }

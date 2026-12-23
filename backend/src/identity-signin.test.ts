@@ -20,7 +20,7 @@ const proofFor = (name: string): IdentityProof => ({ code: name.padEnd(43, 'c'),
 const dids: Record<string, string> = { alice: 'did:plc:alicesentinel', bob: 'did:plc:bobsentinel', carol: 'did:plc:carolsentinel' };
 // Stands in for the Foundation exchange: a proof named after a member proves that member's DID.
 const verifier = { verify: vi.fn(async (proof: IdentityProof) => dids[proof.code.replace(/c+$/, '')] ?? null) };
-const profile = { id: 'p', version: 1, quorum: { type: 'fixed' as const, minimum: 1 }, debate: { defaultDurationSeconds: 1 }, voteMethods: ['counted' as const], motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' as const }, tiePolicy: 'motionFails' as const, overrides: { quorumIndependentActions: [] } };
+const profile = { id: 'p', version: 1, quorum: { type: 'fixed' as const, minimum: 1 }, debate: { defaultDurationSeconds: 1 }, voteMethods: ['counted' as const], motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' as const }, tiePolicy: 'motionFails' as const };
 
 integration('Foundation identity seat links (ADR 0009)', () => {
   const pool = new Pool({ connectionString: databaseUrl });

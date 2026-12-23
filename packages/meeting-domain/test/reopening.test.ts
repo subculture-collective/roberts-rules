@@ -5,7 +5,7 @@ import { createInitialState, decide, permits, reduce, viewState, voteOn, type Ba
 const rules: RulesProfile = {
   id: 'chapter', version: 1, quorum: { type: 'fixed', minimum: 2 }, debate: { defaultDurationSeconds: 600 }, voteMethods: ['counted', 'plurality'],
   motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' }, thresholds: { 'two-thirds': { numerator: 2, denominator: 3, basis: 'votesCast' } },
-  tiePolicy: 'motionFails', overrides: { quorumIndependentActions: [] },
+  tiePolicy: 'motionFails',
 }
 let profile: RulesProfile
 let state: MeetingState

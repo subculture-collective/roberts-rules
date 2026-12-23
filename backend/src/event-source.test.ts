@@ -18,7 +18,7 @@ integration('PostgresMeetingEventSource', () => {
     const wakeup = new Promise<string>((resolve) => source.subscribe(resolve));
     await withTransaction(pool, async (client) => {
       const store = new PostgresMeetingStore(client);
-      await store.createMeeting(id, { id: 'p', version: 1, quorum: { type: 'fixed', minimum: 1 }, debate: { defaultDurationSeconds: 1 }, voteMethods: ['counted'], motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' }, tiePolicy: 'motionFails', overrides: { quorumIndependentActions: [] } });
+      await store.createMeeting(id, { id: 'p', version: 1, quorum: { type: 'fixed', minimum: 1 }, debate: { defaultDurationSeconds: 1 }, voteMethods: ['counted'], motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' }, tiePolicy: 'motionFails' });
       await store.appendEvents(id, 0, [{ id: 'e1', type: 'MeetingInitialized', aggregateVersion: 1, occurredAt: '2026-07-10T20:00:00.000Z', causationId: 'c1', payload: { meetingId: id, rulesProfileId: 'p', rulesProfileVersion: 1 } }]);
     });
     await expect(wakeup).resolves.toBe(id);

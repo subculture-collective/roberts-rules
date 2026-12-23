@@ -18,8 +18,11 @@ export interface RulesProfile {
   id: string
   version: number
   quorum: { type: 'fixed'; minimum: number }
-  /** `speakerSeconds` is the time each speaker has. The chair enforces it; nothing cuts a speaker off. */
-  debate: { defaultDurationSeconds: number; speakerSeconds?: number }
+  /**
+   * `speakerSeconds` is the time each speaker has. The chair enforces it; nothing cuts a speaker off. `chairTakesPart`
+   * is for a small body, where a chair with a voting seat moves, seconds and speaks like everyone else.
+   */
+  debate: { defaultDurationSeconds: number; speakerSeconds?: number; chairTakesPart?: boolean }
   voteMethods: readonly VoteMethod[]
   motionThreshold: VoteThreshold
   /** Other thresholds the chair may choose when opening a vote, by name, such as two-thirds. */
@@ -30,7 +33,6 @@ export interface RulesProfile {
    * someone who voted for the outcome, and the usual threshold.
    */
   reconsider?: { movers: 'prevailingSide' | 'anyone'; threshold?: string }
-  overrides: { quorumIndependentActions: readonly string[] }
 }
 
 export interface AttendanceRecord {

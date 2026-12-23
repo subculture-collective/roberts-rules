@@ -14,7 +14,7 @@ export function defaultRules(quorum: number): RulesProfile {
   return {
     id: 'default', version: 1, quorum: { type: 'fixed', minimum: quorum }, debate: { defaultDurationSeconds: 600, speakerSeconds: 120 },
     voteMethods: ['counted', 'rollCall', 'plurality', 'rankedChoice'], motionThreshold: { numerator: 1, denominator: 2, basis: 'votesCast' },
-    thresholds: { 'two-thirds': { numerator: 2, denominator: 3, basis: 'votesCast' } }, tiePolicy: 'motionFails', overrides: { quorumIndependentActions: [] },
+    thresholds: { 'two-thirds': { numerator: 2, denominator: 3, basis: 'votesCast' } }, tiePolicy: 'motionFails',
   };
 }
 

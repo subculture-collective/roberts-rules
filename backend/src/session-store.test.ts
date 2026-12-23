@@ -7,7 +7,7 @@ import { PostgresSessionStore } from './session-store.js';
 const databaseUrl=process.env.TEST_DATABASE_URL; const integration=describe.skipIf(!databaseUrl);
 integration('PostgresSessionStore',()=>{
   const pool=new Pool({connectionString:databaseUrl}); const meetingId='00000000-0000-4000-8000-000000000060';
-  beforeAll(async()=>{await migrate(pool);await pool.query('TRUNCATE meeting_sessions,meeting_enrollments,command_decisions,meeting_events,meetings CASCADE');await withTransaction(pool,(client)=>new PostgresMeetingStore(client).createMeeting(meetingId,{id:'p',version:1,quorum:{type:'fixed',minimum:1},debate:{defaultDurationSeconds:1},voteMethods:['counted'],motionThreshold:{numerator:1,denominator:2,basis:'votesCast'},tiePolicy:'motionFails',overrides:{quorumIndependentActions:[]}}));});
+  beforeAll(async()=>{await migrate(pool);await pool.query('TRUNCATE meeting_sessions,meeting_enrollments,command_decisions,meeting_events,meetings CASCADE');await withTransaction(pool,(client)=>new PostgresMeetingStore(client).createMeeting(meetingId,{id:'p',version:1,quorum:{type:'fixed',minimum:1},debate:{defaultDurationSeconds:1},voteMethods:['counted'],motionThreshold:{numerator:1,denominator:2,basis:'votesCast'},tiePolicy:'motionFails'}));});
   afterAll(()=>pool.end());
   it('consumes enrollment once, binds meeting, and revokes the session',async()=>{
     const enrollment='a'.repeat(64), session='b'.repeat(64), now='2026-07-10T20:00:00.000Z', expiry='2026-07-10T20:30:00.000Z';
