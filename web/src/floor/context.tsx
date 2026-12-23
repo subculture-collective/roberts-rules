@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { MeetingInfo } from '../meeting-client';
-import { permits, type MeetingCommand, type MeetingRole, type MeetingState, type Motion, type RulesProfile, type VoteState } from '@subculture/roberts-rules-meeting-domain';
+import { permits, voteOn, type MeetingCommand, type MeetingRole, type MeetingState, type Motion, type RulesProfile, type VoteState } from '@subculture/roberts-rules-meeting-domain';
 
 export interface Floor {
   state: MeetingState;
@@ -31,7 +31,7 @@ export function FloorProvider({ children, ...input }: FloorInput & { children: R
     const id = state.motionStack.at(-1);
     return {
       question: id ? state.motions[id] : undefined,
-      vote: Object.values(state.votes).find((vote) => vote.motionId === id),
+      vote: voteOn(state, id),
       may: (command: MeetingCommand) => permits(profile, state, me, command).accepted,
       name: (participantId: string, self = 'You') => participantId === me.actorId ? self : info.names[participantId] ?? participantId,
     };

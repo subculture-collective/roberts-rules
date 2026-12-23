@@ -78,16 +78,26 @@ function MinutesText({ minutes, info, officers }: MeetingMinutes) {
   </>;
 }
 
-function MotionText({ entry: { motion, originalText, votes, amendments }, name }: { entry: MinutesMotion; name: Name }) {
+function MotionText({ entry: { motion, originalText, votes, amendments, earlier }, name }: { entry: MinutesMotion; name: Name }) {
   const outcome = motionOutcome(motion) || (motion.status === 'pendingSecond' ? 'Not seconded' : 'Not decided');
+  const label = motion.reopens ? 'Motion to bring one back' : motion.parentId ? 'Amendment' : 'Motion';
   return <div className="space-y-1">
-    <p><strong>{motion.parentId ? 'Amendment' : 'Motion'}:</strong> {motion.text}</p>
+    <p><strong>{label}:</strong> {motion.text}</p>
     <p>Moved by {name(motion.moverId)}{motion.seconderId && `, seconded by ${name(motion.seconderId)}`}.{originalText && ` First proposed as: “${originalText}”`}</p>
     {amendments.length > 0 && <div className="space-y-3 border-l-2 border-line pl-4">{amendments.map((amendment) => <MotionText key={amendment.motion.id} entry={amendment} name={name}/>)}</div>}
-    {votes.map((vote) => <Fragment key={vote.id}>{voteResult(vote) !== outcome && <p>Vote: {sentence(voteResult(vote) ?? 'No result was recorded')}</p>}
-      {rollCall(vote, name) && <p>{rollCall(vote, name)}</p>}</Fragment>)}
+    {earlier?.map((round) => <Fragment key={round.reopenedAt}>
+      <VoteText votes={round.votes} outcome={motionOutcome(round.motion)} name={name}/>
+      <p>{sentence(motionOutcome(round.motion))} The meeting {round.how === 'takeUp' ? 'took it up again' : 'agreed to reconsider it'} at {clockTime(round.reopenedAt)}.</p>
+    </Fragment>)}
+    <VoteText votes={votes} outcome={outcome} name={name}/>
     <p><strong>{sentence(outcome)}</strong></p>
   </div>;
+}
+
+/** Each vote, unless the outcome already gives its result. */
+function VoteText({ votes, outcome, name }: { votes: MinutesMotion['votes']; outcome: string; name: Name }) {
+  return votes.map((vote) => <Fragment key={vote.id}>{voteResult(vote) !== outcome && <p>Vote: {sentence(voteResult(vote) ?? 'No result was recorded')}</p>}
+    {rollCall(vote, name) && <p>{rollCall(vote, name)}</p>}</Fragment>);
 }
 
 function PointText({ point: { text, raiserId, ruling, rulingReason, appeal }, name }: { point: PointOfOrder; name: Name }) {

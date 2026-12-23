@@ -25,6 +25,11 @@ export interface RulesProfile {
   /** Other thresholds the chair may choose when opening a vote, by name, such as two-thirds. */
   thresholds?: Readonly<Record<string, VoteThreshold>>
   tiePolicy: 'motionFails' | 'chairDecides'
+  /**
+   * Who may move to reconsider a decided motion, and the name of the threshold it needs. Without this setting it is
+   * someone who voted for the outcome, and the usual threshold.
+   */
+  reconsider?: { movers: 'prevailingSide' | 'anyone'; threshold?: string }
   overrides: { quorumIndependentActions: readonly string[] }
 }
 
@@ -50,6 +55,8 @@ export interface Motion {
   parentId?: string
   /** On an amendment: the full text its parent takes if the amendment is adopted. */
   replacementText?: string
+  /** On a motion to bring another one back: the tabled motion to take up, or the decided one to reconsider (ADR 0016). */
+  reopens?: { motionId: string; how: 'takeUp' | 'reconsider' }
   status: MotionStatus
   completionReason?: string
   disposition?: string
@@ -76,7 +83,7 @@ export interface RankedChoiceRound { round: number; activeOptionIds: readonly st
 export interface VoteRuleSnapshot { rulesProfileId: string; rulesProfileVersion: number; threshold: VoteThreshold; thresholdName?: string; tiePolicy: RulesProfile['tiePolicy'] }
 /** The chair's decision on a tied vote, under a profile whose tie policy is `chairDecides`. */
 export interface TieBreak { result: MotionResult; decidedAt: string; deciderId: string }
-export interface VoteState { id: string; motionId: string; method: VoteMethod; visibility: 'nonSecretSimulator'; rule: VoteRuleSnapshot; weights?: Readonly<Record<string, number>>; optionIds?: readonly string[]; status: 'open' | 'closed' | 'recorded'; openedAt: string; closedAt?: string; ballots: Readonly<Record<string, BallotRecord | CandidateBallotRecord | RankedBallotRecord | HiddenBallotRecord>>; yes?: number; no?: number; abstain?: number; totals?: Readonly<Record<string, number>>; rounds?: readonly RankedChoiceRound[]; ballotCount?: number; result?: VoteResult; winnerOptionId?: string; tiedOptionIds?: readonly string[]; recordedAt?: string; recorderId?: string; tieBreak?: TieBreak }
+export interface VoteState { id: string; motionId: string; method: VoteMethod; visibility: 'nonSecretSimulator'; rule: VoteRuleSnapshot; weights?: Readonly<Record<string, number>>; optionIds?: readonly string[]; status: 'open' | 'closed' | 'recorded'; openedAt: string; closedAt?: string; ballots: Readonly<Record<string, BallotRecord | CandidateBallotRecord | RankedBallotRecord | HiddenBallotRecord>>; yes?: number; no?: number; abstain?: number; totals?: Readonly<Record<string, number>>; rounds?: readonly RankedChoiceRound[]; ballotCount?: number; result?: VoteResult; winnerOptionId?: string; tiedOptionIds?: readonly string[]; recordedAt?: string; recorderId?: string; tieBreak?: TieBreak; /** The motion came back after this vote, so it no longer decides anything. */ superseded?: true }
 export interface VoteOutcome { voteId: string; motionId: string; method: VoteMethod; visibility: 'nonSecretSimulator'; rule: VoteRuleSnapshot; weights?: Readonly<Record<string, number>>; optionIds?: readonly string[]; yes?: number; no?: number; abstain?: number; totals?: Readonly<Record<string, number>>; rounds?: readonly RankedChoiceRound[]; ballotCount?: number; result: VoteResult; winnerOptionId?: string; tiedOptionIds?: readonly string[]; recordedAt: string; recorderId: string; tieBreak?: TieBreak }
 export type CorrectionPatch =
   | { type: 'motionText'; motionId: string; correctedText: string }
@@ -131,6 +138,8 @@ export type MeetingCommand =
   | { type: 'IntroduceMotion'; motionId: string; text: string }
   | { type: 'SecondMotion'; motionId: string }
   | { type: 'AmendMotion'; motionId: string; text: string; parentId: string; replacementText?: string }
+  /** Moves to bring back a motion: to take it up if it was tabled, or to reconsider it if it was decided. */
+  | { type: 'MoveToReopen'; motionId: string; targetId: string }
   | { type: 'WithdrawMotion'; motionId: string; reason?: string }
   | { type: 'TableMotion'; motionId: string; reason: string }
   | { type: 'DisposeMotion'; motionId: string; disposition: string; result?: MotionResult }
@@ -174,7 +183,7 @@ export type MeetingEventType =
   | 'QuorumChanged'
   | 'AgendaAdopted' | 'AgendaAdvanced' | 'AgendaChanged'
   | 'RecognitionQueueJoined' | 'RecognitionQueueWithdrawn' | 'RecognitionQueueReordered' | 'SpeakerRecognized' | 'SpeakerFinished'
-  | 'MotionIntroduced' | 'MotionSeconded' | 'MotionAmended' | 'MotionWithdrawn' | 'MotionTabled' | 'MotionDisposed' | 'MotionTextAmended'
+  | 'MotionIntroduced' | 'MotionSeconded' | 'MotionAmended' | 'MotionWithdrawn' | 'MotionTabled' | 'MotionDisposed' | 'MotionTextAmended' | 'MotionReopened'
   | 'DebateOpened' | 'DebateClosed'
   | 'PointOfOrderRaised' | 'PointOfOrderRuled' | 'RulingAppealed' | 'AppealOutcomeRecorded'
   | 'VoteOpened' | 'VoteCast' | 'VoteClosed' | 'VoteOutcomeRecorded' | 'TieBroken'
@@ -206,6 +215,8 @@ export interface MeetingEventPayloadMap {
   MotionTabled: { motionId: string; reason: string }
   MotionDisposed: { motionId: string; disposition: string; result?: MotionResult }
   MotionTextAmended: { motionId: string; amendmentId: string; text: string }
+  /** `byMotionId` is the adopted motion that brought it back. */
+  MotionReopened: { motionId: string; byMotionId: string }
   DebateOpened: { debate: DebateState }
   DebateClosed: { motionId: string; closedAt: string; reason?: string }
   PointOfOrderRaised: { point: PointOfOrder }

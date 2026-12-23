@@ -5,7 +5,7 @@ const fields: Record<MeetingCommand['type'], readonly string[]> = {
   InitializeMeeting:['meetingId'], OpenMeeting:[], RecessMeeting:[], ResumeMeeting:[], AdjournMeeting:[],
   CheckInParticipant:['participantId','participantRole','alternateFor'], CheckOutParticipant:['participantId'], ActivateAlternate:['alternateId','delegateId'],
   AdoptAgenda:['items'], AdvanceAgenda:[], ChangeAgenda:['items'], JoinRecognitionQueue:['side'], WithdrawRecognitionQueue:['side'], ReorderRecognitionQueue:['side','participantIds'], RecognizeSpeaker:['side','participantId'], FinishSpeaking:[],
-  IntroduceMotion:['motionId','text'], SecondMotion:['motionId'], AmendMotion:['motionId','text','parentId','replacementText'], WithdrawMotion:['motionId','reason'],
+  IntroduceMotion:['motionId','text'], SecondMotion:['motionId'], AmendMotion:['motionId','text','parentId','replacementText'], MoveToReopen:['motionId','targetId'], WithdrawMotion:['motionId','reason'],
   TableMotion:['motionId','reason'], DisposeMotion:['motionId','disposition','result'], OpenDebate:['motionId','closesAt','durationSeconds'], CloseDebate:['motionId','reason'],
   RaisePointOfOrder:['pointId','text'], RuleOnPointOfOrder:['pointId','ruling','reason'], AppealRuling:['pointId','appealId','grounds'],
   RecordAppealOutcome:['pointId','appealId','outcome','reason'], OpenVote:['voteId','motionId','method','weights','optionIds','threshold'], CastVote:['voteId','choice','optionId','ranking'],
@@ -13,7 +13,7 @@ const fields: Record<MeetingCommand['type'], readonly string[]> = {
 }
 const requiredStrings: Partial<Record<MeetingCommand['type'], readonly string[]>> = {
   InitializeMeeting:['meetingId'], CheckOutParticipant:['participantId'], ActivateAlternate:['alternateId','delegateId'], IntroduceMotion:['motionId','text'],
-  SecondMotion:['motionId'], AmendMotion:['motionId','text','parentId'], WithdrawMotion:['motionId'], TableMotion:['motionId','reason'], DisposeMotion:['motionId','disposition'],
+  SecondMotion:['motionId'], AmendMotion:['motionId','text','parentId'], MoveToReopen:['motionId','targetId'], WithdrawMotion:['motionId'], TableMotion:['motionId','reason'], DisposeMotion:['motionId','disposition'],
   OpenDebate:['motionId'], CloseDebate:['motionId'], RaisePointOfOrder:['pointId','text'], RuleOnPointOfOrder:['pointId','ruling','reason'],
   AppealRuling:['pointId','appealId'], RecordAppealOutcome:['pointId','appealId','outcome','reason'], OpenVote:['voteId','motionId','method'],
   CastVote:['voteId'], CloseVote:['voteId'], RecognizeSpeaker:['participantId'], RecordVoteOutcome:['voteId'], BreakTie:['voteId','result'], ApplyChairCorrection:['correctionId','affectedEventId','reason'],
@@ -51,7 +51,7 @@ export function validateMeetingCommand(value: unknown): MeetingCommand {
 
 export function validateRulesProfile(value: unknown): RulesProfile {
   const profile = object(value, 'profile')
-  exact(profile, ['id','version','quorum','debate','voteMethods','motionThreshold','thresholds','tiePolicy','overrides'], 'profile')
+  exact(profile, ['id','version','quorum','debate','voteMethods','motionThreshold','thresholds','tiePolicy','reconsider','overrides'], 'profile')
   string(profile.id, 'profile.id'); if (!profile.id.trim()) throw new Error('profile.id must not be empty')
   integer(profile.version, 'profile.version', 1)
   const quorum = object(profile.quorum, 'profile.quorum'); exact(quorum, ['type','minimum'], 'profile.quorum')
@@ -64,6 +64,11 @@ export function validateRulesProfile(value: unknown): RulesProfile {
   threshold(profile.motionThreshold, 'profile.motionThreshold')
   if (profile.thresholds !== undefined) for (const [name, entry] of Object.entries(object(profile.thresholds, 'profile.thresholds'))) threshold(entry, `profile.thresholds.${name}`)
   if (profile.tiePolicy !== 'motionFails' && profile.tiePolicy !== 'chairDecides') throw new Error('profile.tiePolicy is invalid')
+  if (profile.reconsider !== undefined) {
+    const reconsider = object(profile.reconsider, 'profile.reconsider'); exact(reconsider, ['movers','threshold'], 'profile.reconsider')
+    if (reconsider.movers !== 'prevailingSide' && reconsider.movers !== 'anyone') throw new Error('profile.reconsider.movers is invalid')
+    if (reconsider.threshold !== undefined && (typeof reconsider.threshold !== 'string' || !Object.hasOwn(object(profile.thresholds ?? {}, 'profile.thresholds'), reconsider.threshold))) throw new Error('profile.reconsider.threshold must be named in profile.thresholds')
+  }
   const overrides = object(profile.overrides, 'profile.overrides'); exact(overrides, ['quorumIndependentActions'], 'profile.overrides')
   stringArray(overrides.quorumIndependentActions, 'profile.overrides.quorumIndependentActions')
   return value as RulesProfile

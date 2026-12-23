@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import type { MeetingCommand, MeetingState, MotionResult, VoteMethod } from '@subculture/roberts-rules-meeting-domain';
+import { fixedThreshold, type MeetingCommand, type MeetingState, type MotionResult, type VoteMethod } from '@subculture/roberts-rules-meeting-domain';
 import { Button, controlLook, Field, FormAction, lines, Panel } from '../ui';
 import { useFloor, useServerTime } from './context';
 import { methodLabels, thresholdLabel, voteResult } from './labels';
@@ -35,7 +35,7 @@ export function RunMeeting() {
       && <FormAction key="debate" label="Open debate" disabled={disabled} fields={[{ kind: 'number', name: 'minutes', label: 'Minutes', min: 1, max: 240, value: String(Math.max(1, Math.round(profile.debate.defaultDurationSeconds / 60))) }]}
         onSubmit={({ minutes }) => send({ type: 'OpenDebate', motionId, durationSeconds: Number(minutes) * 60 })}/>,
     may({ type: 'CloseDebate', motionId }) && <CloseDebate key="close-debate"/>,
-    active && profile.voteMethods[0] && may(sampleVote(motionId, profile.voteMethods[0], voterIds(state))) && <OpenVote key="open-vote"/>,
+    active && profile.voteMethods.some((method) => may(sampleVote(motionId, method, voterIds(state)))) && <OpenVote key={`open-vote-${motionId}`}/>,
     vote && act('Close voting', { type: 'CloseVote', voteId: vote.id }, true),
     vote && act('Announce the result', { type: 'RecordVoteOutcome', voteId: vote.id }, true),
     vote && act('Break the tie: adopt', { type: 'BreakTie', voteId: vote.id, result: 'adopted' }),
@@ -81,7 +81,9 @@ function sampleVote(motionId: string, method: VoteMethod, voters: readonly strin
 function OpenVote() {
   const { state, profile, question, send, disabled } = useFloor();
   const [open, setOpen] = useState(false);
-  const [method, setMethod] = useState<VoteMethod>(profile.voteMethods[0] ?? 'counted');
+  const fixed = fixedThreshold(profile, question!);
+  const methods = profile.voteMethods.filter((value) => !fixed || (value !== 'plurality' && value !== 'rankedChoice'));
+  const [method, setMethod] = useState<VoteMethod>(methods[0] ?? 'counted');
   const vote = { type: 'OpenVote', voteId: 'new', motionId: question!.id } as const;
   const voters = voterIds(state);
   if (!open) return <Button look="main" disabled={disabled} onClick={() => setOpen(true)}>Open a vote</Button>;
@@ -99,9 +101,10 @@ function OpenVote() {
     if (accepted) setOpen(false);
   }
   return <form aria-label="Open a vote" onSubmit={(event) => void submit(event)} className="w-full space-y-3 rounded border border-line bg-surface p-3">
-    <Field label="How to vote">{(id) => <select id={id} className={controlLook} value={method} onChange={(event) => setMethod(event.target.value as VoteMethod)}>{profile.voteMethods.map((value) => <option key={value} value={value}>{methodLabels[value]}</option>)}</select>}</Field>
+    <Field label="How to vote">{(id) => <select id={id} className={controlLook} value={method} onChange={(event) => setMethod(event.target.value as VoteMethod)}>{methods.map((value) => <option key={value} value={value}>{methodLabels[value]}</option>)}</select>}</Field>
     {choosesOption
       ? <Field label="Options" hint="One on each line, at least two.">{(id) => <textarea id={id} name="options" rows={4} required className={controlLook}/>}</Field>
+      : fixed ? <p>Needed to pass: {thresholdLabel(fixed.name ? profile.thresholds![fixed.name]! : profile.motionThreshold)}. Your rules set this for bringing a motion back.</p>
       : <Field label="Needed to pass">{(id) => <select id={id} name="threshold" className={controlLook}><option value="">{`Usual: ${thresholdLabel(profile.motionThreshold)}`}</option>{Object.entries(profile.thresholds ?? {}).map(([key, value]) => <option key={key} value={key}>{`${key}: ${thresholdLabel(value)}`}</option>)}</select>}</Field>}
     {method === 'weighted' && <WeightFields voters={voters}/>}
     <div className="flex flex-wrap gap-2"><Button type="submit" look="main" disabled={disabled}>Open voting</Button><Button onClick={() => setOpen(false)}>Cancel</Button></div>

@@ -222,6 +222,9 @@ The findings and decisions are in [the 2026-12-21 architecture review](reviews/2
 - [x] Draft the minutes from the journal.
 - [ ] Rehearse a whole meeting on real phones ([#16](https://github.com/subculture-collective/roberts-rules/issues/16)).
 - [x] Stop sending each person's ballot to everyone else ([#17](https://github.com/subculture-collective/roberts-rules/issues/17)).
+- [x] Let people speak while no motion is pending, and settle a point of order at any time ([#20](https://github.com/subculture-collective/roberts-rules/issues/20)).
+- [x] Change the agenda after it is adopted ([#19](https://github.com/subculture-collective/roberts-rules/issues/19)).
+- [x] Take up a tabled motion again and reconsider a decision (ADR 0016).
 - [ ] Hold a practice meeting with a chapter.
 
 ## Architecture Decision Records

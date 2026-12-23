@@ -12,11 +12,12 @@ export function Question() {
   const voters = Object.values(state.attendance).filter((record) => record.active).length;
   return <section aria-labelledby="question" className="rounded-lg border-2 border-ink bg-surface-raised p-4 sm:p-6">
     {!state.quorum.met && <Notice>There is no quorum, so the meeting cannot act: {state.quorum.present} voting members are here and {state.quorum.required} are needed.</Notice>}
-    <h2 id="question" className="mt-1 font-bold text-brand-text">{!question ? 'No motion is being considered' : parent ? 'Proposed amendment' : 'Motion'}</h2>
+    <h2 id="question" className="mt-1 font-bold text-brand-text">{!question ? 'No motion is being considered' : question.reopens ? 'Motion to bring one back' : parent ? 'Proposed amendment' : 'Motion'}</h2>
     {question && <>
       <p className="mt-2 font-heading text-2xl font-bold whitespace-pre-wrap [overflow-wrap:anywhere] sm:text-3xl">{question.text}</p>
       {question.replacementText && <div className="mt-3"><p className="font-bold">If adopted, the motion will read:</p><p className="mt-1 border-l-4 border-brand pl-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{question.replacementText}</p></div>}
-      {parent && <div className="mt-3 text-ink-muted"><p className="font-bold">The motion it would change:</p><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{parent.text}</p></div>}
+      {question.reopens && <p className="mt-3">{question.reopens.how === 'takeUp' ? 'If adopted, the meeting takes up this motion where it left off.' : 'If adopted, the earlier decision no longer counts, and the meeting debates and votes on this motion again.'}</p>}
+      {parent && !question.reopens && <div className="mt-3 text-ink-muted"><p className="font-bold">The motion it would change:</p><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{parent.text}</p></div>}
       <p className="mt-3 text-ink-muted">Moved by {name(question.moverId, 'you')}{question.seconderId ? `, seconded by ${name(question.seconderId, 'you')}` : ''}.</p>
       {question.status === 'pendingSecond' && <p className="mt-3 font-bold">This needs a second before it can be discussed.</p>}
       <DebateClock/>

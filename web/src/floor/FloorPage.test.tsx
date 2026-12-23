@@ -246,6 +246,28 @@ describe('FloorPage', () => {
     expect(button('Cast my vote')).toBeTruthy();
   });
 
+  it('lets a member bring back a tabled motion, and one who won reconsider a decision', async () => {
+    motion(); as('chair', { type: 'TableMotion', motionId: 'm', reason: 'Too late today' });
+    look('cam'); await press('Move to take this up again: Hold a picnic');
+    expect(screen.getByRole('heading', { name: 'Motion to bring one back' })).toBeTruthy(); expect(screen.getByText(/takes up this motion where it left off/)).toBeTruthy();
+    look('ana'); await press('Second this');
+    look('chair'); expect(button('Set the motion aside')).toBeNull();
+    await press('Decide without a ballot'); await fill('Decide without a ballot', { Result: 'Adopted by voice vote' });
+    expect(state.motionStack).toEqual(['m']);
+    as('chair', { type: 'OpenVote', voteId: 'v', motionId: 'm', method: 'counted' });
+    for (const [person, choice] of [['ana', 'yes'], ['ben', 'yes'], ['cam', 'no']] as const) as(person, { type: 'CastVote', voteId: 'v', choice });
+    for (const type of ['CloseVote', 'RecordVoteOutcome'] as const) as('chair', { type, voteId: 'v' });
+    look('chair'); await press('Finish this motion');
+    look('cam'); expect(button(/^Move to reconsider this/)).toBeNull();
+    look('ben'); await press('Move to reconsider this: Hold a picnic'); as('ana', { type: 'SecondMotion', motionId: state.motionStack[0]! });
+    look('chair'); await press('Open a vote'); expect(screen.getByText(/Needed to pass: a majority/)).toBeTruthy(); expect(screen.queryByRole('option', { name: 'Choose one option' })).toBeNull();
+    await fill('Open a vote', {});
+    as('ana', { type: 'CastVote', voteId: Object.keys(state.votes)[1]!, choice: 'yes' });
+    await press('Close voting'); await press('Announce the result'); await press('Finish this motion');
+    look('cam'); expect(screen.getByRole('heading', { name: 'Motion' })).toBeTruthy(); expect(screen.queryByText(/have voted/)).toBeNull();
+    look('chair'); expect(button('Open a vote')).toBeTruthy();
+  });
+
   it('sets the agenda from plain lines and moves through it', async () => {
     open(); look('chair'); await press('Set the agenda'); await fill('Set the agenda', { 'Agenda items': 'Reports\nNew business' });
     await press('Next agenda item');

@@ -12,6 +12,7 @@ import type {
   MeetingEventType,
   MeetingCommand,
   MeetingState,
+  Motion,
   RulesProfile,
   RankedBallotRecord,
   RecognitionSide,
@@ -250,12 +251,37 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
       if (hasUnresolvedProcedure(state, parent.id)) {
         return reject('INVALID_COMMAND', 'Current motion has unresolved parliamentary procedure')
       }
-      if (hasAnyVote(state, parent.id)) return reject('INVALID_COMMAND', 'Current motion has already been voted on')
+      if (voteOn(state, parent.id)) return reject('INVALID_COMMAND', 'Current motion has already been voted on')
+      if (parent.reopens) return reject('INVALID_PARENT', 'A motion to bring another one back cannot be amended')
       const motionId = envelope.command.motionId.trim()
       const text = envelope.command.text.trim()
       if (!validNewMotion(state, motionId, text)) return reject('INVALID_COMMAND', 'Motion ID must be unique and motion text must not be empty')
       const replacementText = envelope.command.replacementText?.trim()
       return accept([event(envelope, state.version + 1, 0, 'MotionAmended', { motion: { id: motionId, text, moverId: envelope.actorId, parentId: parent.id, ...(replacementText ? { replacementText } : {}), status: 'pendingSecond' } })])
+    }
+    case 'MoveToReopen': {
+      const invalid = validateMemberOperation(state, envelope, false)
+      if (invalid) return invalid
+      const target = own(state.motions, envelope.command.targetId.trim())
+      const how = target?.status === 'tabled' ? 'takeUp' as const : target?.status === 'disposed' && target.result ? 'reconsider' as const : undefined
+      if (!target || !how || target.reopens) return reject('INVALID_COMMAND', 'Only a tabled motion, or one that was adopted or rejected, can come back')
+      // It comes back to where it was: an amendment to its motion, and a main motion to an empty floor.
+      const parent = activeMotion(state)
+      if (parent?.id !== target.parentId) return reject('ACTIVE_QUESTION_EXISTS', 'A motion can only come back when nothing else is pending')
+      if (hasUnresolvedProcedure(state, parent?.id)) return reject('INVALID_COMMAND', 'The point of order must be settled first')
+      if (parent && (parent.status !== 'active' || voteOn(state, parent.id))) return reject('INVALID_PARENT', 'Parent must be the current active motion, before its vote')
+      if (how === 'reconsider') {
+        if (parent) return reject('INVALID_COMMAND', 'A decided amendment can only come back by proposing it again')
+        const vote = binaryVote(state, target.id)
+        const ballot = vote && own(vote.ballots, envelope.actorId)
+        const prevailed = ballot !== undefined && 'choice' in ballot && ballot.choice === (target.result === 'adopted' ? 'yes' : 'no')
+        // Without a ballot, only the people in the room know who was on which side, so the chair has to judge.
+        if (vote && !prevailed && profile.reconsider?.movers !== 'anyone') return reject('ROLE_FORBIDDEN', 'Only someone who voted for the outcome may move to reconsider it')
+      }
+      const motionId = envelope.command.motionId.trim()
+      const text = `${how === 'takeUp' ? 'Take up again' : 'Reconsider'}: ${target.text}`
+      if (!validNewMotion(state, motionId, text)) return reject('INVALID_COMMAND', 'Motion ID must be unique and motion text must not be empty')
+      return accept([event(envelope, state.version + 1, 0, 'MotionIntroduced', { motion: { id: motionId, text, moverId: envelope.actorId, ...(parent ? { parentId: parent.id } : {}), reopens: { motionId: target.id, how }, status: 'pendingSecond' } })])
     }
     case 'WithdrawMotion': {
       const invalid = validateFloorOperation(state, envelope)
@@ -283,6 +309,7 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
         return reject('INVALID_COMMAND', 'Current motion has unresolved parliamentary procedure')
       }
       if (hasUnresolvedVote(state, motion.id)) return reject('INVALID_COMMAND', 'Current motion has an unresolved vote')
+      if (envelope.command.type === 'TableMotion' && motion.reopens) return reject('INVALID_COMMAND', 'A motion to bring another one back cannot be tabled')
       const value = (envelope.command.type === 'TableMotion' ? envelope.command.reason : envelope.command.disposition).trim()
       if (value === '') return reject('INVALID_COMMAND', 'A reason or disposition is required')
       if (envelope.command.type === 'TableMotion') return accept([event(envelope, state.version + 1, 0, 'MotionTabled', { motionId: motion.id, reason: value })])
@@ -293,6 +320,7 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
       }
       const result = voted === 'adopted' || voted === 'rejected' ? voted : envelope.command.result
       const disposed = event(envelope, state.version + 1, 0, 'MotionDisposed', { motionId: motion.id, disposition: value, ...(result ? { result } : {}) })
+      if (result === 'adopted' && motion.reopens) return accept([disposed, event(envelope, state.version + 2, 1, 'MotionReopened', { motionId: motion.reopens.motionId, byMotionId: motion.id })])
       return result === 'adopted' && motion.parentId && motion.replacementText
         ? accept([disposed, event(envelope, state.version + 2, 1, 'MotionTextAmended', { motionId: motion.parentId, amendmentId: motion.id, text: motion.replacementText })])
         : accept([disposed])
@@ -302,7 +330,7 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
       if (invalid) return invalid
       const motion = currentMotion(state, envelope.command.motionId.trim())
       if (!motion || motion.status !== 'active') return reject('NO_ACTIVE_QUESTION', 'Debate requires the current active motion')
-      if (hasAnyVote(state, motion.id)) return reject('INVALID_COMMAND', 'Current motion has already been voted on')
+      if (voteOn(state, motion.id)) return reject('INVALID_COMMAND', 'Current motion has already been voted on')
       if (state.debate !== null) return reject('INVALID_COMMAND', 'Debate has already occurred for the current question')
       const openedAt = parseIso(envelope.occurredAt)
       const seconds = envelope.command.durationSeconds ?? profile.debate.defaultDurationSeconds
@@ -388,12 +416,16 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
       const motion = currentMotion(state, envelope.command.motionId.trim())
       if (!motion || motion.status !== 'active') return reject('NO_ACTIVE_QUESTION', 'Voting requires the current active motion')
       if (state.debate?.status === 'open') return reject('INVALID_COMMAND', 'Debate must be closed before voting')
-      if (hasUnresolvedProcedure(state, motion.id) || hasAnyVote(state, motion.id)) return reject('INVALID_COMMAND', 'Current motion has unresolved procedure or a prior vote')
+      if (hasUnresolvedProcedure(state, motion.id) || voteOn(state, motion.id)) return reject('INVALID_COMMAND', 'Current motion has unresolved procedure or a prior vote')
       const voteId = envelope.command.voteId.trim()
       if (!voteId || own(state.votes, voteId)) return reject('INVALID_COMMAND', 'Vote ID must be unique and non-empty')
       const method = envelope.command.method
       if ((method !== 'counted' && method !== 'rollCall' && method !== 'weighted' && method !== 'plurality' && method !== 'rankedChoice') || !profile.voteMethods.includes(method)) return reject('INVALID_COMMAND', 'Vote method must be permitted by the rules profile')
-      const thresholdName = 'threshold' in envelope.command ? envelope.command.threshold : undefined
+      const fixed = fixedThreshold(profile, motion)
+      if (fixed && (method === 'plurality' || method === 'rankedChoice')) return reject('INVALID_COMMAND', 'Bringing a motion back needs a yes-or-no vote')
+      const named = 'threshold' in envelope.command ? envelope.command.threshold : undefined
+      if (fixed && named !== undefined && named !== fixed.name) return reject('INVALID_COMMAND', 'The rules profile sets the threshold for bringing a motion back')
+      const thresholdName = fixed ? fixed.name : named
       const threshold = thresholdName === undefined ? profile.motionThreshold : own(profile.thresholds ?? {}, thresholdName)
       if (!threshold) return reject('INVALID_COMMAND', 'Threshold must be named in the rules profile')
       if (!validThreshold(threshold)) return reject('INVALID_COMMAND', 'Motion threshold must contain valid positive integers')
@@ -408,7 +440,7 @@ export function decide(profile: RulesProfile, state: MeetingState, envelope: Com
       if (invalid) return invalid
       const vote = own(state.votes, envelope.command.voteId.trim())
       if (!vote || vote.status !== 'open' || vote.motionId !== activeMotion(state)?.id) return reject('INVALID_COMMAND', 'Named vote is not open for the current question')
-      if (Object.values(state.votes).some((candidate) => candidate.motionId === vote.motionId
+      if (Object.values(state.votes).some((candidate) => candidate.motionId === vote.motionId && !candidate.superseded
         && own<unknown>(candidate.ballots, envelope.actorId) !== undefined)) {
         return reject('ALREADY_VOTED', 'Representative has already voted')
       }
@@ -517,9 +549,22 @@ function agendaWith(started: readonly AgendaItem[], added: readonly { id: string
   return valid ? items : undefined
 }
 
-/** The yes-or-no vote taken on a motion. Choosing between candidates does not adopt or reject anything. */
-function binaryVote(state: MeetingState, motionId: string | undefined) {
-  return Object.values(state.votes).find((vote) => vote.motionId === motionId && vote.method !== 'plurality' && vote.method !== 'rankedChoice')
+/** The vote on a motion, open or finished. A motion that came back has none until it is voted on again. */
+export function voteOn(state: MeetingState, motionId: string | undefined): VoteState | undefined {
+  return Object.values(state.votes).find((vote) => vote.motionId === motionId && !vote.superseded)
+}
+
+/** The same vote if it was yes or no. Choosing between candidates does not adopt or reject anything. */
+function binaryVote(state: MeetingState, motionId: string | undefined): VoteState | undefined {
+  const vote = voteOn(state, motionId)
+  return vote?.method === 'plurality' || vote?.method === 'rankedChoice' ? undefined : vote
+}
+
+/** The threshold a motion must have, when the rules leave the chair no choice. Without a name it is the usual one. */
+export function fixedThreshold(profile: RulesProfile, motion: Motion): { name?: string } | undefined {
+  if (!motion.reopens) return undefined
+  const name = motion.reopens.how === 'reconsider' ? profile.reconsider?.threshold : undefined
+  return name === undefined ? {} : { name }
 }
 
 function validateFloorOperation(state: MeetingState, envelope: CommandEnvelope, roles?: readonly CommandEnvelope['role'][], requireQuorum = true): Decision | undefined {
@@ -642,11 +687,8 @@ function normalizeCorrectionPatch(patch: Extract<MeetingCommand, { type: 'ApplyC
 }
 
 function hasUnresolvedVote(state: MeetingState, motionId: string): boolean {
-  return Object.values(state.votes).some((vote) => vote.motionId === motionId && vote.status !== 'recorded')
-}
-
-function hasAnyVote(state: MeetingState, motionId: string): boolean {
-  return Object.values(state.votes).some((vote) => vote.motionId === motionId)
+  const vote = voteOn(state, motionId)
+  return vote !== undefined && vote.status !== 'recorded'
 }
 
 function validThreshold(threshold: RulesProfile['motionThreshold']): boolean {
