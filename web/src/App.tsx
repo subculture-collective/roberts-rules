@@ -1,5 +1,6 @@
 import { MeetingPage, meetingIdFromPath, type MeetingIdentity } from './MeetingPage';
 import { MinutesPage } from './MinutesPage';
+import { AppHeader } from './suite';
 
 const steps = [
   ['Join', 'Members open the meeting link on their own phone or laptop. The secretary checks them in, and quorum is counted as they arrive.'],
@@ -22,11 +23,15 @@ function LandingPage() {
   </main>;
 }
 
-export default function App({ pathname = globalThis.location?.pathname ?? '/', identity, linkToken }: { pathname?: string; identity?: MeetingIdentity; linkToken?: string }) {
+function Page({ pathname, identity, linkToken }: { pathname: string; identity?: MeetingIdentity; linkToken?: string }) {
   if (!pathname.startsWith('/meetings/')) return <LandingPage/>;
   const minutesOf = pathname.endsWith('/minutes') ? meetingIdFromPath(pathname.slice(0, -'/minutes'.length)) : null;
   if (minutesOf) return <MinutesPage meetingId={minutesOf}/>;
   const meetingId = meetingIdFromPath(pathname);
   return meetingId ? <MeetingPage meetingId={meetingId} identity={identity} linkToken={linkToken}/>
     : <main className="mx-auto max-w-lg space-y-3 px-4 py-8"><h1 className="font-heading text-3xl font-bold">This meeting link is not complete</h1><p>Ask the person who sent it for the whole link.</p></main>;
+}
+
+export default function App({ pathname = globalThis.location?.pathname ?? '/', identity, linkToken }: { pathname?: string; identity?: MeetingIdentity; linkToken?: string }) {
+  return <><AppHeader/><Page pathname={pathname} identity={identity} linkToken={linkToken}/></>;
 }

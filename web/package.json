@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@dsaslate/foundation-client": "0.2.0",
+    "@dsaslate/ui": "0.1.1",
     "@subculture/roberts-rules-meeting-domain": "workspace:*",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
