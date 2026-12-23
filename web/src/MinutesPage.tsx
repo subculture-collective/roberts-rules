@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { MeetingRole, MinutesMotion, PointOfOrder } from '@subculture/roberts-rules-meeting-domain';
-import { choiceLabels, motionOutcome, roleLabels, voteResult } from './floor/labels';
+import { motionOutcome, roleLabels, rollCall, voteResult } from './floor/labels';
 import { MeetingActionClient, MeetingActionError, type MeetingMinutes } from './meeting-actions';
 import { Button, Notice } from './ui';
 
@@ -84,7 +84,7 @@ function MotionText({ entry: { motion, originalText, votes, amendments }, name }
     <p>Moved by {name(motion.moverId)}{motion.seconderId && `, seconded by ${name(motion.seconderId)}`}.{originalText && ` First proposed as: “${originalText}”`}</p>
     {amendments.length > 0 && <div className="space-y-3 border-l-2 border-line pl-4">{amendments.map((amendment) => <MotionText key={amendment.motion.id} entry={amendment} name={name}/>)}</div>}
     {votes.map((vote) => <Fragment key={vote.id}>{voteResult(vote) !== outcome && <p>Vote: {sentence(voteResult(vote) ?? 'No result was recorded')}</p>}
-      {Object.keys(vote.ballots).length > 0 && <p>Roll call: {Object.entries(vote.ballots).map(([voter, ballot]) => `${name(voter)}, ${'choice' in ballot ? choiceLabels[ballot.choice].toLowerCase() : ''}`).join('; ')}.</p>}</Fragment>)}
+      {rollCall(vote, name) && <p>{rollCall(vote, name)}</p>}</Fragment>)}
     <p><strong>{sentence(outcome)}</strong></p>
   </div>;
 }

@@ -221,7 +221,7 @@ The findings and decisions are in [the 2026-12-21 architecture review](reviews/2
 - [x] Let people ask to join from the meeting link, with an officer at the door (ADR 0014).
 - [x] Draft the minutes from the journal.
 - [ ] Rehearse a whole meeting on real phones ([#16](https://github.com/subculture-collective/roberts-rules/issues/16)).
-- [ ] Stop sending each person's ballot to everyone else ([#17](https://github.com/subculture-collective/roberts-rules/issues/17)).
+- [x] Stop sending each person's ballot to everyone else ([#17](https://github.com/subculture-collective/roberts-rules/issues/17)).
 - [ ] Hold a practice meeting with a chapter.
 
 ## Architecture Decision Records

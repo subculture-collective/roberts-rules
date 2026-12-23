@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createInitialState, decide, reduce, type MeetingCommand, type MeetingRole, type MeetingState, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
+import { createInitialState, decide, reduce, viewState, type MeetingCommand, type MeetingRole, type MeetingState, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JoinRequests } from '../meeting-actions';
 import { FloorPage } from './FloorPage';
@@ -25,8 +25,8 @@ let viewer: string;
 let refused: string[];
 let page: ReturnType<typeof render>;
 
-/** The page as one person sees it, with the real rules deciding every command. */
-const view = (at: Desk = desk) => <FloorPage desk={at} state={state} profile={rules} me={{ actorId: viewer, role: roles[viewer]! }} info={info} clockOffset={0} disabled={false}
+/** The page as one person sees it, holding only what their browser gets, with the real rules deciding every command. */
+const view = (at: Desk = desk) => <FloorPage desk={at} state={viewState(state, viewer)} profile={rules} me={{ actorId: viewer, role: roles[viewer]! }} info={info} clockOffset={0} disabled={false}
   connection="live" onDismiss={() => undefined} onLeave={async () => true} send={async (command) => as(viewer, command)}/>;
 function as(actorId: string, command: MeetingCommand): boolean {
   count += 1;
@@ -118,6 +118,20 @@ describe('FloorPage', () => {
     expect(vote.optionIds).toEqual(['Park', 'Beach']); expect(vote.ballots.ana).toMatchObject(ballot);
     look('chair'); await press('Close voting'); await press('Announce the result'); await press('Finish this motion');
     expect(state.motions.m!.disposition).toMatch(/^Selected: /);
+  });
+
+  it('shows how each person voted in a roll call, and in no other vote', () => {
+    motion(); as('chair', { type: 'OpenVote', voteId: 'v', motionId: 'm', method: 'rollCall' });
+    look('ana'); expect(screen.getByText(/everyone sees how you vote/)).toBeTruthy();
+    as('ana', { type: 'CastVote', voteId: 'v', choice: 'yes' }); as('ben', { type: 'CastVote', voteId: 'v', choice: 'no' });
+    look('dee'); expect(screen.getByText('Roll call: ana, yes; ben, no.')).toBeTruthy();
+    for (const type of ['CloseVote', 'RecordVoteOutcome'] as const) as('chair', { type, voteId: 'v' });
+    as('chair', { type: 'BreakTie', voteId: 'v', result: 'rejected' }); as('chair', { type: 'DisposeMotion', motionId: 'm', disposition: 'Rejected' });
+    as('ana', { type: 'IntroduceMotion', motionId: 'n', text: 'Buy a tent' }); as('ben', { type: 'SecondMotion', motionId: 'n' });
+    as('chair', { type: 'OpenVote', voteId: 'w', motionId: 'n', method: 'counted' });
+    look('ana'); expect(screen.getByText(/The others see that you voted, but not how/)).toBeTruthy();
+    as('ana', { type: 'CastVote', voteId: 'w', choice: 'yes' });
+    look('dee'); expect(screen.getByText(/1 of 3 have voted/)).toBeTruthy(); expect(screen.queryByText(/Roll call/)).toBeNull();
   });
 
   it('gives each member their own number of votes', async () => {

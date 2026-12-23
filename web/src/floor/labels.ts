@@ -28,6 +28,12 @@ export function voteResult(vote: VoteState): string | undefined {
   return `${result}: ${count}${vote.tieBreak ? '. The chair decided the tie' : ''}`;
 }
 
+/** Who voted how, for a roll call. Undefined for every other vote, and while nobody has voted. */
+export function rollCall({ method, ballots }: VoteState, name: (participantId: string) => string): string | undefined {
+  if (method !== 'rollCall' || Object.keys(ballots).length === 0) return undefined;
+  return `Roll call: ${Object.entries(ballots).map(([voter, ballot]) => `${name(voter)}, ${'choice' in ballot ? choiceLabels[ballot.choice].toLowerCase() : ''}`).join('; ')}.`;
+}
+
 export function motionOutcome(motion: Motion): string {
   if (motion.status === 'withdrawn') return motion.completionReason ? `Withdrawn: ${motion.completionReason}` : 'Withdrawn';
   if (motion.status === 'tabled') return `Tabled: ${motion.completionReason}`;

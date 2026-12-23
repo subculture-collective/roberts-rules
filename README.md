@@ -22,7 +22,9 @@ profiles. It does not bundle or reproduce prose from *Robert's Rules of Order*.
   table, dispose), debate with deadlines, points of order, rulings, appeals and
   chair corrections.
 - **Voting:** counted, roll-call, weighted, plurality and ranked-choice votes.
-  All voting is non-secret; there is no secret ballot.
+  There is no secret ballot. In a roll call everyone sees each vote. In the
+  others, participants see who voted but not how, and whoever runs the server
+  can still read each ballot (ADR 0015).
 - **Roles:** administrator, chair, parliamentarian, secretary, teller,
   delegate, alternate, participant, observer and technical operator, each with
   its own controls.

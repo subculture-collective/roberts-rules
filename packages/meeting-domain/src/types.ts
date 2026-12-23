@@ -68,11 +68,13 @@ export type VoteResult = 'adopted' | 'rejected' | 'tied' | 'selected'
 export interface BallotRecord { choice: BallotChoice; castAt: string }
 export interface CandidateBallotRecord { optionId: string; castAt: string }
 export interface RankedBallotRecord { ranking: readonly string[]; castAt: string }
+/** Someone else's ballot in a browser's copy of the meeting. The journal never holds one (ADR 0015). */
+export interface HiddenBallotRecord { hidden: true; castAt: string }
 export interface RankedChoiceRound { round: number; activeOptionIds: readonly string[]; totals: Readonly<Record<string, number>>; exhausted: number; eliminatedOptionIds: readonly string[] }
 export interface VoteRuleSnapshot { rulesProfileId: string; rulesProfileVersion: number; threshold: VoteThreshold; thresholdName?: string; tiePolicy: RulesProfile['tiePolicy'] }
 /** The chair's decision on a tied vote, under a profile whose tie policy is `chairDecides`. */
 export interface TieBreak { result: MotionResult; decidedAt: string; deciderId: string }
-export interface VoteState { id: string; motionId: string; method: VoteMethod; visibility: 'nonSecretSimulator'; rule: VoteRuleSnapshot; weights?: Readonly<Record<string, number>>; optionIds?: readonly string[]; status: 'open' | 'closed' | 'recorded'; openedAt: string; closedAt?: string; ballots: Readonly<Record<string, BallotRecord | CandidateBallotRecord | RankedBallotRecord>>; yes?: number; no?: number; abstain?: number; totals?: Readonly<Record<string, number>>; rounds?: readonly RankedChoiceRound[]; ballotCount?: number; result?: VoteResult; winnerOptionId?: string; tiedOptionIds?: readonly string[]; recordedAt?: string; recorderId?: string; tieBreak?: TieBreak }
+export interface VoteState { id: string; motionId: string; method: VoteMethod; visibility: 'nonSecretSimulator'; rule: VoteRuleSnapshot; weights?: Readonly<Record<string, number>>; optionIds?: readonly string[]; status: 'open' | 'closed' | 'recorded'; openedAt: string; closedAt?: string; ballots: Readonly<Record<string, BallotRecord | CandidateBallotRecord | RankedBallotRecord | HiddenBallotRecord>>; yes?: number; no?: number; abstain?: number; totals?: Readonly<Record<string, number>>; rounds?: readonly RankedChoiceRound[]; ballotCount?: number; result?: VoteResult; winnerOptionId?: string; tiedOptionIds?: readonly string[]; recordedAt?: string; recorderId?: string; tieBreak?: TieBreak }
 export interface VoteOutcome { voteId: string; motionId: string; method: VoteMethod; visibility: 'nonSecretSimulator'; rule: VoteRuleSnapshot; weights?: Readonly<Record<string, number>>; optionIds?: readonly string[]; yes?: number; no?: number; abstain?: number; totals?: Readonly<Record<string, number>>; rounds?: readonly RankedChoiceRound[]; ballotCount?: number; result: VoteResult; winnerOptionId?: string; tiedOptionIds?: readonly string[]; recordedAt: string; recorderId: string; tieBreak?: TieBreak }
 export type CorrectionPatch =
   | { type: 'motionText'; motionId: string; correctedText: string }
@@ -202,7 +204,7 @@ export interface MeetingEventPayloadMap {
   RulingAppealed: { pointId: string; appeal: AppealState }
   AppealOutcomeRecorded: { pointId: string; appealId: string; outcome: AppealOutcome; reason: string; decidedAt: string; deciderId: string }
   VoteOpened: { vote: VoteState }
-  VoteCast: { voteId: string; voterId: string; ballot: BallotRecord | CandidateBallotRecord | RankedBallotRecord }
+  VoteCast: { voteId: string; voterId: string; ballot: BallotRecord | CandidateBallotRecord | RankedBallotRecord | HiddenBallotRecord }
   VoteClosed: { voteId: string; closedAt: string }
   VoteOutcomeRecorded: { outcome: VoteOutcome }
   TieBroken: { voteId: string; tieBreak: TieBreak }

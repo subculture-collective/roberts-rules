@@ -11,7 +11,7 @@ export function Ballot() {
   if (vote?.status !== 'open') return null;
   const mine = vote.ballots[me.actorId];
   if (mine) {
-    const choice = 'choice' in mine ? choiceLabels[mine.choice] : 'optionId' in mine ? mine.optionId : mine.ranking.join(', then ');
+    const choice = 'choice' in mine ? choiceLabels[mine.choice] : 'optionId' in mine ? mine.optionId : 'ranking' in mine ? mine.ranking.join(', then ') : '';
     return <Notice tone="ok">You voted: <strong>{choice}</strong>. A ballot cannot be changed.</Notice>;
   }
   const sample: MeetingCommand = vote.method === 'plurality' ? { type: 'CastVote', voteId: vote.id, optionId: options(vote)[0]! }
@@ -20,7 +20,7 @@ export function Ballot() {
   if (!may(sample)) return null;
   return <Panel title="Your vote" tone="strong">
     {vote.method === 'rankedChoice' ? <RankedBallot key={vote.id} vote={vote}/> : <SingleBallot key={vote.id} vote={vote}/>}
-    <p className="text-sm text-ink-muted">Votes here are not secret: other participants&apos; devices receive each ballot. This software simulates a meeting, and its votes are not binding.</p>
+    <p className="text-sm text-ink-muted">{vote.method === 'rollCall' ? 'This is a roll call: everyone sees how you vote, and the minutes record it.' : 'The others see that you voted, but not how. Your vote is still not secret: whoever runs this server can read it.'} This software simulates a meeting, and its votes are not binding.</p>
   </Panel>;
 }
 

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { canonicalStringify, createInitialState, decide, draftMinutes, reduce, type Decision, type MeetingCommand, type MeetingEvent, type MeetingRole, type MeetingState, type Minutes, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
+import { canonicalStringify, createInitialState, decide, draftMinutes, reduce, viewEvent, viewState, type Decision, type MeetingCommand, type MeetingEvent, type MeetingRole, type MeetingState, type Minutes, type RulesProfile } from '@subculture/roberts-rules-meeting-domain';
 import type { Pool, PoolClient } from 'pg';
 import { withTransaction } from './db.js';
 import { PostgresMeetingStore, type MeetingInfo, type NamedEvent, type StoredMeeting } from './meeting-store.js';
@@ -8,7 +8,7 @@ import { PostgresSessionStore } from './session-store.js';
 /** `session` is the hash of the token the person signed in with. With it, `lock` can tell that they were removed since. */
 export interface MeetingPrincipal { actorId: string; role: MeetingRole; session?: string }
 export interface SubmitCommandInput { meetingId: string; commandId: string; expectedVersion: number; command: MeetingCommand }
-/** What a participant's browser starts from. It follows the event stream from `state.version`. */
+/** A meeting as it is now. A browser starts from one and follows the event stream from `state.version`. */
 export interface MeetingSnapshot { state: MeetingState; profile: RulesProfile; info: MeetingInfo }
 
 /** What a secretary writes the minutes from. `officers` held the role at some point; the journal does not name them. */
@@ -60,20 +60,32 @@ export class MeetingService {
     return decision;
   }
 
-  /** The journal after a version the caller already applied, in order. */
-  async loadAfter(id: string, version: number): Promise<NamedEvent[]> {
-    return new PostgresMeetingStore(this.pool).loadNamedEventsAfter(id, version);
+  /** The journal after a version this person's browser already applied, in order, with what they may see (ADR 0015). */
+  async loadAfter(id: string, version: number, viewerId: string): Promise<NamedEvent[]> {
+    const store = new PostgresMeetingStore(this.pool);
+    const entries = await store.loadNamedEventsAfter(id, version);
+    const voteIds = entries.flatMap(({ event }) => event.type === 'VoteCast' ? [event.payload.voteId] : []);
+    if (voteIds.length === 0) return entries;
+    // How a vote is taken never changes, so what this process already read answers for all but the newest vote.
+    const known = this.projections.get(id)?.state.votes ?? {};
+    const votes = voteIds.every((voteId) => Object.hasOwn(known, voteId)) ? known : (await this.read(id)).state.votes;
+    return entries.map(({ event, name }) => ({ event: viewEvent(event, viewerId, votes), name }));
   }
 
-  /** Pass a client to read inside a transaction. */
-  async snapshot(id: string, client: Pool | PoolClient = this.pool): Promise<MeetingSnapshot> {
+  /** What one person's browser may hold. */
+  async snapshot(id: string, viewerId: string): Promise<MeetingSnapshot> {
+    const { state, ...rest } = await this.read(id);
+    return { state: viewState(state, viewerId), ...rest };
+  }
+
+  /** The whole meeting, every ballot included, for the server's own use. Pass a client to read inside a transaction. */
+  async read(id: string, client: Pool | PoolClient = this.pool): Promise<MeetingSnapshot> {
     const store = new PostgresMeetingStore(client);
     const meeting = await store.findMeeting(id);
     if (!meeting) throw new MeetingServiceError('MEETING_NOT_FOUND');
     const { state } = await this.project(store, meeting);
-    // Command history grows with every event and only the server uses it.
     // Names are read after the state, so everyone in it has theirs.
-    return { state: { ...state, processedCommands: {} }, profile: meeting.profile, info: await store.findInfo(id) };
+    return { state, profile: meeting.profile, info: await store.findInfo(id) };
   }
 
   async minutes(id: string): Promise<MeetingMinutes> {

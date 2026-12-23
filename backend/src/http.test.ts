@@ -14,6 +14,12 @@ async function start(principal: { actorId: string; role: 'chair' } | null) {
 }
 
 describe('private meeting HTTP boundary', () => {
+  it('loads the meeting as the signed-in person may see it', async () => {
+    const { application, url } = await start({ actorId: 'chair-1', role: 'chair' });
+    expect((await fetch(`${url}/api/meetings/00000000-0000-4000-8000-000000000030/snapshot`)).status).toBe(200);
+    expect(application.snapshot).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000030', 'chair-1');
+  });
+
   it('redeems enrollment into a scoped HttpOnly session cookie',async()=>{
     const application={submitCommand:vi.fn(),snapshot:vi.fn()};const sessions={redeem:vi.fn().mockResolvedValue({token:'session-secret',principal:{actorId:'delegate-1',role:'delegate'},expiresAt:'2026-07-10T20:30:00.000Z'}),revoke:vi.fn()};
     const server=createApp({application:application as never,sessions:sessions as never,allowedOrigin:'http://localhost:5173',secureCookies:true});servers.push(server);await new Promise<void>((resolve)=>server.listen(0,resolve));const url=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;

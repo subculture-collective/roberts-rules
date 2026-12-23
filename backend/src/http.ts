@@ -10,7 +10,7 @@ import { clearSessionCookie, IdentityInvalidError, readSessionToken, sessionCook
 
 export interface MeetingApplication {
   submitCommand(principal: MeetingPrincipal, input: SubmitCommandInput): Promise<Decision>;
-  snapshot(id: string): Promise<MeetingSnapshot>;
+  snapshot(id: string, viewerId: string): Promise<MeetingSnapshot>;
   minutes(id: string): Promise<MeetingMinutes>;
 }
 
@@ -116,7 +116,7 @@ export function createHttpHandler(application: MeetingApplication, principals: P
         const decision = await application.submitCommand(principal, { meetingId, commandId: parsed.commandId, expectedVersion: parsed.expectedVersion, command });
         send(response, 200, decision); return;
       }
-      if (request.method === 'GET' && snapshotMatch) { send(response, 200, await application.snapshot(meetingId)); return; }
+      if (request.method === 'GET' && snapshotMatch) { send(response, 200, await application.snapshot(meetingId, principal.actorId)); return; }
       if (request.method === 'GET' && minutesMatch) {
         if (!isOfficer(principal)) throw new HttpError(403, 'ROLE_FORBIDDEN');
         send(response, 200, await application.minutes(meetingId)); return;

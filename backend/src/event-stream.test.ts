@@ -37,6 +37,13 @@ describe('MeetingEventStream', () => {
     ]);
   });
 
+  it('asks for the events that the signed-in person may see', async () => {
+    const viewers: string[] = [];
+    const { url } = await fixture({ loadAfter: async (_id, _after, viewerId) => { viewers.push(viewerId); return []; } });
+    const socket = new WebSocket(url); closers.push(() => socket.close());
+    await vi.waitFor(() => expect(viewers).toEqual(['observer-1']));
+  });
+
   it('rejects anonymous upgrades', async () => {
     const { url } = await fixture({ authenticate: async () => null }); const socket = new WebSocket(url);
     const status = await new Promise<number>((resolve) => socket.on('unexpected-response', (_request, response) => resolve(response.statusCode ?? 0)));
