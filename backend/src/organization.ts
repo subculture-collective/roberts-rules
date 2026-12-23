@@ -5,8 +5,14 @@ export interface OrganizationInfo { did: string; name: string | null }
 
 /** The Foundation could not answer (timeout, network, or error response). Distinct from "unknown DID". */
 export class OrganizationLookupUnavailableError extends Error { constructor() { super('The Foundation did not answer, so the organization could not be checked'); } }
+export class OrganizationRetiredError extends Error {
+  constructor(did: string, how: 'archived' | 'superseded') { super(`The organization ${did} is ${how}, so it cannot hold a new meeting. If another organization took its place, use that one`); }
+}
 
-/** Resolves a DID to an organization, or null when the Foundation does not know it. Throws OrganizationLookupUnavailableError when it cannot tell. */
+/**
+ * Resolves a DID to an organization, or null when the Foundation does not know it. Throws OrganizationRetiredError when
+ * the organization no longer exists, and OrganizationLookupUnavailableError when it cannot tell.
+ */
 export interface OrganizationLookup { resolve(did: string): Promise<OrganizationInfo | null> }
 
 /**
@@ -43,7 +49,9 @@ export class FoundationOrganizationLookup implements OrganizationLookup {
     }
     const own = entities.filter((entity) => entity.entityUri.startsWith(`at://${did}/${ORG_ENTITY}/`) && entity.lifecycle !== 'tombstoned');
     if (own.length === 0) return null;
-    const name = own.map((entity) => entity.profile?.displayName?.trim()).find((value): value is string => !!value);
+    const current = own.filter(({ lifecycle }) => lifecycle !== 'archived' && lifecycle !== 'superseded');
+    if (current.length === 0) throw new OrganizationRetiredError(did, own.some(({ lifecycle }) => lifecycle === 'superseded') ? 'superseded' : 'archived');
+    const name = current.map((entity) => entity.profile?.displayName?.trim()).find((value): value is string => !!value);
     return { did, name: name ? name.slice(0, MAX_NAME_LENGTH) : null };
   }
 }

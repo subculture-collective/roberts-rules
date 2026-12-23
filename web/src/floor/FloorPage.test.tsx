@@ -250,6 +250,7 @@ describe('FloorPage', () => {
   it('lets the chair of a small body move and speak', async () => {
     profile = { ...rules, debate: { ...rules.debate, chairTakesPart: true } };
     open(); look('chair'); expect(button('Make a motion')).toBeNull();
+    expect(screen.getByText('You will count toward quorum and can vote, make motions and speak.')).toBeTruthy();
     as('secretary', { type: 'CheckInParticipant', participantId: 'chair', participantRole: 'delegate' });
     await press('Make a motion'); await fill('Make a motion', { 'What should the meeting decide?': 'Hold a picnic' });
     expect(button('Withdraw my motion')).toBeNull(); expect(button('Raise a point of order')).toBeNull();
