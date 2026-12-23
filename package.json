@@ -15,12 +15,9 @@
     "test:suite": "playwright test -c playwright.suite.config.ts",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:install": "playwright install chromium firefox webkit",
-    "format": "pnpm -r --if-present run format",
-    "lexicons:build": "lex build --lexicons lexicons --out packages/meeting-publication/src/generated --clear --index-file --no-pretty",
-    "lexicons:check": "scripts/check-lexicons.sh"
+    "format": "pnpm -r --if-present run format"
   },
   "devDependencies": {
-    "@atproto/lex": "0.2.2",
     "@playwright/test": "^1.61.1",
     "bats": "^1.12.0",
     "eslint": "^9.39.4"

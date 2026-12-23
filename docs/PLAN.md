@@ -4,7 +4,7 @@
 
 **Goal:** Build a chair-led parliamentary-meeting platform whose first usable artifact is a deterministic, auditable procedural simulator.
 
-**Architecture:** A pure TypeScript meeting aggregate accepts versioned commands and emits an append-only event journal. The API, PWA, and AT Protocol publication layer consume that aggregate; they do not encode procedure themselves. Public organization identity and approved outcomes may be published, while rosters, attendance, deliberation, credentials, and ballots stay private by default.
+**Architecture:** A pure TypeScript meeting aggregate accepts versioned commands and emits an append-only event journal. The API and the PWA consume that aggregate; they do not encode procedure themselves. Public organization identity and approved outcomes may be published, while rosters, attendance, deliberation, credentials, and ballots stay private by default.
 
 **Tech Stack:** pnpm workspaces, TypeScript, Node.js, Vitest, fast-check, Vite React, PostgreSQL, Docker Compose, and GitHub Actions.
 
@@ -16,7 +16,7 @@
 - [x] The generated baseline has Node/TypeScript, Vite React, PostgreSQL, Docker Compose, Open Pilot templates, and `make verify`.
 - [x] The generated template identity has been replaced in code, package metadata, Compose configuration, and project documentation.
 - [x] The meeting-domain simulator implements all planned commands, strict replay, canonical output, JSONL fixtures, non-secret voting strategies, and property-based invariants.
-- [x] The live command API, resumable event stream, meeting-scoped sessions, role-aware PWA controls, and approved AT Protocol publication boundary are implemented.
+- [x] The live command API, resumable event stream, meeting-scoped sessions and role-aware PWA controls are implemented. The unused publication packages were removed (#25); ADR 0003 keeps their design.
 - [x] The browser entry point redeems or restores meeting-scoped sessions and connects the role-aware live floor to the authoritative journal.
 - [x] A disposable staging deployment runs on the staging host behind the edge server and Cloudflare, with edge-only origin access, scoped backups, tested restart recovery, and public multi-browser validation.
 - [x] A chapter can set up a meeting, let people join from one link, run it and draft its minutes (Milestone 8).

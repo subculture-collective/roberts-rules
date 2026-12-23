@@ -23,9 +23,6 @@ importers:
 
   .:
     devDependencies:
-      '@atproto/lex':
-        specifier: 0.2.2
-        version: 0.2.2
       '@playwright/test':
         specifier: ^1.61.1
         version: 1.61.1
@@ -82,37 +79,6 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@24.12.4)(jsdom@29.1.1(@noble/hashes@1.8.0))(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.22.3))
 
-  packages/atproto-publication:
-    dependencies:
-      '@atproto/api':
-        specifier: 0.20.28
-        version: 0.20.28
-      '@subculture/roberts-rules-meeting-publication':
-        specifier: workspace:*
-        version: link:../meeting-publication
-    devDependencies:
-      '@eslint/js':
-        specifier: ^9.39.1
-        version: 9.39.4
-      '@types/node':
-        specifier: ^24.10.1
-        version: 24.12.4
-      eslint:
-        specifier: ^9.39.4
-        version: 9.39.4(jiti@2.7.0)
-      tsx:
-        specifier: ^4.20.6
-        version: 4.22.3
-      typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
-      typescript-eslint:
-        specifier: ^8.46.3
-        version: 8.59.4(eslint@9.39.4(jiti@2.7.0))(typescript@5.9.3)
-      vitest:
-        specifier: ^4.1.12
-        version: 4.1.12(@types/node@24.12.4)(jsdom@29.1.1(@noble/hashes@1.8.0))(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.22.3))
-
   packages/meeting-domain:
     devDependencies:
       '@eslint/js':
@@ -130,37 +96,6 @@ importers:
       tsx:
         specifier: ^4.20.6
         version: 4.22.3
-      typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
-      typescript-eslint:
-        specifier: ^8.46.3
-        version: 8.59.4(eslint@9.39.4(jiti@2.7.0))(typescript@5.9.3)
-      vitest:
-        specifier: ^4.1.12
-        version: 4.1.12(@types/node@24.12.4)(jsdom@29.1.1(@noble/hashes@1.8.0))(vite@7.3.8(@types/node@24.12.4)(jiti@2.7.0)(lightningcss@1.32.0)(tsx@4.22.3))
-
-  packages/meeting-publication:
-    dependencies:
-      '@atproto/common-web':
-        specifier: 0.5.6
-        version: 0.5.6
-      '@atproto/lex':
-        specifier: 0.2.2
-        version: 0.2.2
-    devDependencies:
-      '@eslint/js':
-        specifier: ^9.39.1
-        version: 9.39.4
-      '@types/node':
-        specifier: ^24.10.1
-        version: 24.12.4
-      eslint:
-        specifier: ^9.39.4
-        version: 9.39.4(jiti@2.7.0)
-      fast-check:
-        specifier: ^4.3.0
-        version: 4.9.0
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -266,10 +201,6 @@ packages:
     resolution: {integrity: sha512-3YH03xg99ZUS6Fq/6jcKRiZwUbzDb58xmS7ibg0y4+dukwrHa92cV/md76RpQJkAo9KYBvwLETdvF6fNtwIoGw==}
     engines: {node: '>=22'}
 
-  '@atproto/api@0.20.28':
-    resolution: {integrity: sha512-/Rvk8zt9mtRi9tlMD2Qg+NG2lMj3B0HDjmfswR5724pH7GsOEMDDHwleVlmOBSrgACIyVSa5tdCDJ+R+SEhwww==}
-    engines: {node: '>=22'}
-
   '@atproto/common-web@0.5.6':
     resolution: {integrity: sha512-5Y4MIK9dpkJPiKiE6u7iEHitxj+g3aAU2GfGL686JlKE2zDKD4y18BJb+uVek6nXQKb5XOdNVvw+7BHarpn8Fw==}
     engines: {node: '>=22'}
@@ -327,20 +258,12 @@ packages:
     engines: {node: '>=22'}
     hasBin: true
 
-  '@atproto/lexicon@0.7.7':
-    resolution: {integrity: sha512-92VH2oEsJdrIVNy7WY8rGn99ANNVglyUffoN7GJc0mxKi+fXN5iVlJ2cOyTfYABhr2ldSiptZWXEPEdBaIR9/A==}
-    engines: {node: '>=22'}
-
   '@atproto/repo@0.10.6':
     resolution: {integrity: sha512-ayX/ieAni4ZMbpdu6VMOCYIjzT8HctCQtcSBWWR8eoynsGZ6FzK/Lln6bH8i0wAj8vPV2pcecd57d33YsahRcQ==}
     engines: {node: '>=22'}
 
   '@atproto/syntax@0.7.2':
     resolution: {integrity: sha512-tZ1Tr0R9pK4bI4Zs69t29cjMlCFQvRNBeNkqJC5pGeNuCt64D0eoF7s/AlqeVmYppClmQ0xJquggGgsMDP6j7w==}
-    engines: {node: '>=22'}
-
-  '@atproto/xrpc@0.8.6':
-    resolution: {integrity: sha512-yVfKrlwZBBm44Ft9jDvHcTCwQ1ElqSlzXHWhT/KcqE+u24EAhWVFosfABfGbUByB/PmN8eLJ06FsWo5pUQcMNQ==}
     engines: {node: '>=22'}
 
   '@babel/code-frame@7.29.17':
@@ -1197,9 +1120,6 @@ packages:
     resolution: {integrity: sha512-kNOjDqAh7px0XWNI+4QbzoiR/nTkHAWNud2uvnJquD1/x5a7EQZMJT0AczqK0Qn67oY/TTQ1LbUKajZpp3I9tQ==}
     engines: {node: '>=8.0.0'}
 
-  await-lock@3.0.0:
-    resolution: {integrity: sha512-eO6fLiSnrJrMdjWMNK8zbVRXPs2TKJg78iKZd9wDpN3na5tcoV6EoeiOlMgk2QaAQ1gIrK1YuMsJHXWqz89tSA==}
-
   balanced-match@1.0.2:
     resolution: {integrity: sha512-3oSeUO0TMV67hN1AmbXsK4yaqU7tjiHlbxRDZOpH0KW9+CeX4bRAaX0Anxt0tx2MrpRpWwQaPwIlISEJhYU5Pw==}
 
@@ -1956,10 +1876,6 @@ packages:
     resolution: {integrity: sha512-Bf+ILmBgretUrdJxzXM0SgXLZ3XfiaUuOj/IKQHuTXip+05Xn+uyEYdVg0kYDipTBcLrCVyUzAPz7QmArb0mmw==}
     engines: {node: '>=14.0.0'}
 
-  tlds@1.261.0:
-    resolution: {integrity: sha512-QXqwfEl9ddlGBaRFXIvNKK6OhipSiLXuRuLJX5DErz0o0Q0rYxulWLdFryTkV5PkdZct5iMInwYEGe/eR++1AA==}
-    hasBin: true
-
   tldts-core@7.4.8:
     resolution: {integrity: sha512-c1P7u0EhACHj7lPy4MJm8iTFEU8+nB0LCtddH0fhP7noaVoXAqafMtOOeX+ulpuPBqnrRgRhw494RICT3mbhnw==}
 
@@ -2243,17 +2159,6 @@ snapshots:
 
   '@atproto-labs/simple-store@0.4.4': {}
 
-  '@atproto/api@0.20.28':
-    dependencies:
-      '@atproto/common-web': 0.5.6
-      '@atproto/lexicon': 0.7.7
-      '@atproto/syntax': 0.7.2
-      '@atproto/xrpc': 0.8.6
-      await-lock: 3.0.0
-      multiformats: 13.4.2
-      tlds: 1.261.0
-      zod: 3.25.76
-
   '@atproto/common-web@0.5.6':
     dependencies:
       '@atproto/lex-data': 0.1.5
@@ -2358,13 +2263,6 @@ snapshots:
       tslib: 2.8.1
       yargs: 18.0.0
 
-  '@atproto/lexicon@0.7.7':
-    dependencies:
-      '@atproto/common-web': 0.5.6
-      '@atproto/syntax': 0.7.2
-      multiformats: 13.4.2
-      zod: 3.25.76
-
   '@atproto/repo@0.10.6':
     dependencies:
       '@atproto/common': 0.7.2
@@ -2380,11 +2278,6 @@ snapshots:
     dependencies:
       iso-datestring-validator: 2.2.2
       tslib: 2.8.1
-
-  '@atproto/xrpc@0.8.6':
-    dependencies:
-      '@atproto/lexicon': 0.7.7
-      zod: 3.25.76
 
   '@babel/code-frame@7.29.17':
     dependencies:
@@ -3133,8 +3026,6 @@ snapshots:
 
   atomic-sleep@1.0.0: {}
 
-  await-lock@3.0.0: {}
-
   balanced-match@1.0.2: {}
 
   balanced-match@4.0.4: {}
@@ -3833,8 +3724,6 @@ snapshots:
       picomatch: 4.0.4
 
   tinyrainbow@3.1.0: {}
-
-  tlds@1.261.0: {}
 
   tldts-core@7.4.8: {}
 
