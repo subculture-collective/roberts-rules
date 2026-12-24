@@ -46,6 +46,8 @@ Store the schedule and its digest outside the private journal if it contains inf
 
 ## Execute deletion
 
+`pnpm --filter @subculture/roberts-rules-api meeting:retention --days <N>` counts the meetings with no activity for that many days, and deletes them when you add `--delete`. It has no way to hold back one meeting: while a hold is in place, do not run it with a period that covers that meeting.
+
 1. Confirm the schedule version, trigger, approvals, absence/release of holds, and a known-good restore sample newer than any backup being expired.
 2. Freeze affected export/publication jobs so deletion does not race with a new copy.
 3. Capture evidence counts and content digests where safe; never export raw rows merely to prove deletion.

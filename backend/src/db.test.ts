@@ -9,7 +9,7 @@ integration('PostgreSQL meeting journal foundation', () => {
   const pool = new Pool({ connectionString: databaseUrl });
 
   beforeAll(async () => {
-    await pool.query('DROP TABLE IF EXISTS schema_migrations, meeting_identity_links, meeting_sessions, meeting_enrollments, command_decisions, meeting_events, meetings CASCADE');
+    await pool.query('DROP TABLE IF EXISTS schema_migrations, meeting_join_requests, meeting_names, meeting_identity_links, meeting_sessions, meeting_enrollments, command_decisions, meeting_events, meetings CASCADE');
   });
 
   afterAll(async () => pool.end());

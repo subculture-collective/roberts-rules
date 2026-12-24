@@ -4,10 +4,12 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
 // Foundation sign-in end to end (ADR 0009) against the local dsa-proto suite stack.
 // Run `make suite-up` in dsa-proto, then `make suite-up suite-test` here.
+// `make pilot-test-signin` runs the same tests against staging, with fixtures made over SSH.
 
 interface Fixture { meetingId: string; meetingUrl: string; enrollments: Record<'chair' | 'secretary' | 'delegate' | 'observer', string> }
 
-const origin = 'https://meetings.slate.localtest.me:9443';
+const origin = process.env.SUITE_ORIGIN ?? 'https://meetings.slate.localtest.me:9443';
+const remoteHost = process.env.STAGING_REMOTE_HOST;
 const handle = process.env.SUITE_HANDLE ?? 'registry.test';
 // The suite stack's disposable root account: LOCAL_ROOT_PASSWORD in dsa-proto's deploy/local/docker-compose.yml.
 const password = process.env.SUITE_PASSWORD ?? 'local-integration-password';
@@ -17,7 +19,13 @@ let fixture: Fixture | undefined;
 
 async function make(target: 'suite-fixture' | 'suite-fixture-cleanup', meetingId?: string): Promise<string> {
   try {
-    return (await execute('make', ['--no-print-directory', target, ...(meetingId ? [`MEETING_ID=${meetingId}`] : [])], { cwd: process.cwd() })).stdout;
+    if (remoteHost) {
+      const path = process.env.STAGING_REMOTE_PATH ?? '';
+      if (!/^[\w.@-]+$/.test(remoteHost) || !/^[\w./-]+$/.test(path) || !/^[0-9a-f-]*$/.test(meetingId ?? '')) throw new Error('invalid remote fixture argument');
+      const command = `cd ${path} && make --no-print-directory ${target.replace('suite', 'pilot')} MEETING_ID=${meetingId ?? ''}`;
+      return (await execute('ssh', [remoteHost, command])).stdout;
+    }
+    return (await execute('make', ['--no-print-directory', target,...(meetingId ? [`MEETING_ID=${meetingId}`] : [])], { cwd: process.cwd() })).stdout;
   } catch (error) {
     // Child stdout can contain raw enrollment credentials, so never attach it to failures.
     throw new Error(`${target} failed: ${error instanceof Error ? error.message.split('\n')[0] : 'unknown failure'}`);

@@ -207,7 +207,8 @@ not touch the dsa-proto stack or the `slate-suite` network.
   database in `docker-compose.yml`
 - `deploy/staging.env.example`: `POSTGRES_*`, `APP_ORIGIN`, `COOKIE_SECURE`,
   `PUBLISH_ADDRESS`, `WEB_PORT` and `IMAGE_TAG` for the packaged stack, and
-  optionally `FOUNDATION_BASE_URL` and `IDENTITY_LINK_KEY`
+  optionally `FOUNDATION_BASE_URL` and `IDENTITY_LINK_KEY`, plus two free
+  private ranges (`PRIVATE_SUBNET`, `EDGE_SUBNET`)
 
 The web app shows the header the DSA Slate apps share
 ([`@dsaslate/ui`](https://github.com/subculture-collective/dsa-proto/tree/main/packages/ui)).
@@ -237,7 +238,8 @@ make pilot-smoke    # check health, readiness and security headers
 ```
 
 `make pilot-backup` and `make pilot-restore-test` back up the journal and test
-a restore. This stack is for testing with generated meetings, not real meeting
+a restore. `make pilot-retention DAYS=<n>` counts the meetings with no activity for
+that many days, and `DELETE=1` deletes them. This stack is for testing with generated meetings, not real meeting
 data.
 
 ## Project layout

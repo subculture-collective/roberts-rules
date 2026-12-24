@@ -44,7 +44,8 @@ services:
       timeout: 3s
       retries: 10
       start_period: 10s
-    networks: [private]
+    # edge gives the API a route out for the Foundation sign-in exchange; it publishes no port.
+    networks: [private, edge]
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -58,6 +59,10 @@ services:
     build:
       context: ..
       dockerfile: deploy/web.Dockerfile
+      args:
+        VITE_SUITE_ORG_NAME: ${VITE_SUITE_ORG_NAME:-}
+        VITE_SUITE_THEME: ${VITE_SUITE_THEME:-}
+        VITE_SUITE_APPS: ${VITE_SUITE_APPS:-}
     restart: unless-stopped
     depends_on:
       api: { condition: service_healthy }
@@ -78,9 +83,14 @@ services:
     cpus: 0.5
     logging: *logging
 
+# Small fixed ranges: Docker's default takes one of about 30 large ranges per network and
+# a shared host runs out of them.
 networks:
-  private: { internal: true }
-  edge: {}
+  private:
+    internal: true
+    ipam: { config: [{ subnet: "${PRIVATE_SUBNET:-10.252.90.0/28}" }] }
+  edge:
+    ipam: { config: [{ subnet: "${EDGE_SUBNET:-10.252.91.0/28}" }] }
 
 volumes:
   postgres-data: {}
